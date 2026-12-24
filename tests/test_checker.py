@@ -1,0 +1,212 @@
+import unittest
+
+from mediawiki_watchlist_checker import (
+    ApiError, ConfigError, Settings, check_watchlist,
+)
+
+from .fake_wiki import BOT_PASSWORD, BOT_USER, OWNER, TOKEN, WikiTestCase, ago
+
+
+class CheckerTest(WikiTestCase):
+    def settings(self, page="Main_Page", seconds=7 * 86400, url=None, key=TOKEN, user=OWNER):
+        return Settings(url or self.wiki.wiki_url(), page, seconds, key, user)
+
+
+    def test_page_changed_inside_time_frame(self):
+        self.wiki.entries = [("Main Page", ago(days=1))]
+        result = check_watchlist(self.settings())
+        self.assertTrue(result.found)
+        self.assertEqual(result.changed_at, ago(days=1))
+
+    def test_page_changed_before_time_frame(self):
+        self.wiki.entries = [("Main Page", ago(days=8))]
+        result = check_watchlist(self.settings())
+        self.assertFalse(result.found)
+        self.assertEqual(result.since, ago(days=7))
+
+    def test_time_frame_has_second_resolution(self):
+        self.wiki.entries = [("Main Page", ago(seconds=61))]
+        self.assertFalse(check_watchlist(self.settings(seconds=60)).found)
+        self.assertTrue(check_watchlist(self.settings(seconds=61)).found)
+
+    def test_other_pages_only(self):
+        self.wiki.entries = [("Main Page/sub", ago(days=1)), ("Talk:Main Page", ago(days=1))]
+        self.assertFalse(check_watchlist(self.settings()).found)
+
+    def test_title_is_normalised_by_the_wiki(self):
+        self.wiki.entries = [("User talk:Herzbube", ago(hours=1))]
+        self.assertTrue(check_watchlist(self.settings("User_Talk:herzbube")).found)
+
+    def test_follows_continuation(self):
+        self.wiki.batch_size = 2
+        self.wiki.entries = [(f"Other {i}", ago(hours=i)) for i in range(5)]
+        self.wiki.entries.append(("Main Page", ago(hours=6)))
+        self.assertTrue(check_watchlist(self.settings()).found)
+        self.assertEqual(len(self.wiki.watchlist_requests()), 3)
+
+    def test_stops_at_first_match(self):
+        self.wiki.batch_size = 1
+        self.wiki.entries = [("Main Page", ago(hours=1)), ("Other", ago(hours=2))]
+        self.assertTrue(check_watchlist(self.settings()).found)
+        self.assertEqual(len(self.wiki.watchlist_requests()), 1)
+
+    def test_request_parameters_and_key_only_in_post(self):
+        check_watchlist(self.settings())
+        (method, _, params), = self.wiki.watchlist_requests()
+        self.assertEqual(method, "POST")
+        self.assertEqual(params["wlallrev"], "1")
+        self.assertEqual(params["wlend"], ago(days=7))
+        for method, _, params in self.wiki.requests:
+            if method == "GET":
+                self.assertNotIn(TOKEN, str(params))
+
+    def test_key_never_logged(self):
+        messages = []
+        check_watchlist(self.settings(page=TOKEN), messages.append)
+        self.assertTrue(messages)
+        self.assertIn("Page: ***", messages)
+        self.assertNotIn(TOKEN, "\n".join(messages))
+
+    def test_missing_watchlist_is_an_error_not_a_negative(self):
+        for answer in ({}, {"batchcomplete": True}, {"query": {}}, {"query": {"watchlist": None}}):
+            with self.subTest(answer=answer):
+                self.wiki.watchlist_response = answer
+                with self.assertRaises(ApiError):
+                    check_watchlist(self.settings())
+
+    def test_external_changes_are_requested(self):
+        check_watchlist(self.settings())
+        (_, _, params), = self.wiki.watchlist_requests()
+        self.assertIn("external", params["wltype"].split("|"))
+
+    def test_wrong_key(self):
+        with self.assertRaisesRegex(ApiError, "bad_wltoken"):
+            check_watchlist(self.settings(key="wrong"))
+
+    def test_unknown_user(self):
+        with self.assertRaisesRegex(ApiError, "bad_wlowner"):
+            check_watchlist(self.settings(user="Nobody"))
+
+    def test_user_prefix_is_ignored(self):
+        self.assertFalse(check_watchlist(self.settings(user="User:Herzbube")).found)
+
+    def test_invalid_page_name(self):
+        for name in ("A|B", "[x]"):
+            with self.subTest(name=name), self.assertRaises(ConfigError):
+                check_watchlist(self.settings(page=name))
+
+
+class BotLoginTest(WikiTestCase):
+    def settings(self, password=BOT_PASSWORD):
+        return Settings(
+            self.wiki.wiki_url(), "Main_Page", 7 * 86400,
+            bot_user=BOT_USER, bot_password=password,
+        )
+
+    def test_private_wiki_with_bot_login(self):
+        self.wiki.private = True
+        self.wiki.entries = [("Main Page", ago(days=1))]
+        self.assertTrue(check_watchlist(self.settings()).found)
+        (_, _, params), = self.wiki.watchlist_requests()
+        self.assertNotIn("wltoken", params)
+        self.assertNotIn("wlowner", params)
+
+    def test_public_wiki_with_bot_login(self):
+        self.wiki.entries = [("Main Page", ago(days=8))]
+        self.assertFalse(check_watchlist(self.settings()).found)
+
+    def test_private_wiki_without_login(self):
+        self.wiki.private = True
+        with self.assertRaisesRegex(ApiError, "MWC_BOT_USER.*readapidenied"):
+            check_watchlist(Settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
+        self.assertFalse([r for r in self.wiki.requests if r[2].get("action") == "login"])
+
+    def test_wrong_password(self):
+        self.wiki.private = True
+        with self.assertRaisesRegex(ApiError, "login failed") as caught:
+            check_watchlist(self.settings(password="wrong-password-123"))
+        self.assertNotIn("wrong-password-123", str(caught.exception))
+        self.assertFalse(self.wiki.watchlist_requests())
+
+    def test_credentials_only_in_post_and_never_logged(self):
+        self.wiki.private = True
+        messages = []
+        check_watchlist(self.settings(), messages.append)
+        self.assertIn("Logging in with a bot password", messages)
+        text = "\n".join(messages)
+        self.assertNotIn(BOT_PASSWORD, text)
+        self.assertNotIn(BOT_USER, text)
+        for method, _, params in self.wiki.requests:
+            if method == "GET":
+                self.assertNotIn(BOT_PASSWORD, str(params))
+
+    def test_credentials_not_sent_to_foreign_host(self):
+        self.wiki.private = True
+        self.wiki.api_path = "/nowhere/api.php"
+        other = self.wiki.base.replace("127.0.0.1", "localhost")
+        self.wiki.edit_uri = f"{other}/nowhere/api.php?action=rsd"
+        settings = Settings(
+            self.wiki.wiki_url("/wiki/Main_Page"), "Main_Page", 60,
+            bot_user=BOT_USER, bot_password=BOT_PASSWORD,
+        )
+        with self.assertRaisesRegex(ApiError, "not on the same host"):
+            check_watchlist(settings)
+        self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+
+
+class DiscoveryTest(WikiTestCase):
+    def check(self, path):
+        settings = Settings(self.wiki.wiki_url(path), "Main_Page", 60, TOKEN, OWNER)
+        return check_watchlist(settings)
+
+    def test_query_string_scheme_at_root(self):
+        self.wiki.api_path = "/api.php"
+        self.check("/index.php?title=Main_Page")
+
+    def test_short_url_uses_advertised_location(self):
+        self.wiki.api_path = "/custom/api.php"
+        self.wiki.edit_uri = "/custom/api.php?action=rsd"
+        self.check("/wiki/Main_Page")
+
+    def test_short_url_falls_back_to_common_location(self):
+        self.wiki.api_path = "/w/api.php"
+        self.check("/wiki/Main%20Page")
+
+    def test_unencoded_short_url(self):
+        self.wiki.api_path = "/custom/api.php"
+        self.wiki.edit_uri = "/custom/api.php?action=rsd"
+        for path in ("/wiki/Main Page", "/wiki/J\u00fcrgen"):
+            with self.subTest(path=path):
+                self.check(path)
+
+    def test_key_not_sent_to_foreign_host(self):
+        self.wiki.api_path = "/nowhere/api.php"
+        other = self.wiki.base.replace("127.0.0.1", "localhost")
+        self.wiki.edit_uri = f"{other}/nowhere/api.php?action=rsd"
+        with self.assertRaisesRegex(ApiError, "not on the same host"):
+            self.check("/wiki/Main_Page")
+        self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+
+    def test_redirect_to_foreign_host_refused(self):
+        other = self.wiki.base.replace("127.0.0.1", "localhost")
+        self.wiki.redirect_api_to = f"{other}/elsewhere/api.php"
+        with self.assertRaisesRegex(ApiError, "no usable MediaWiki API"):
+            self.check("/wiki/index.php/Main_Page")
+        self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+
+    def test_redirected_post_is_not_followed(self):
+        self.wiki.redirect_post_to = self.wiki.base + "/stolen"
+        with self.assertRaisesRegex(ApiError, "307"):
+            self.check("/wiki/index.php/Main_Page")
+        self.assertNotIn("/stolen", [r[1] for r in self.wiki.requests])
+
+    def test_broken_answers(self):
+        for response in ((500, "oops"), (200, "<html>"), (200, "[]"), (200, '{"query": 1}')):
+            with self.subTest(response=response):
+                self.wiki.forced_response = response
+                with self.assertRaises(ApiError):
+                    self.check("/wiki/index.php/Main_Page")
+
+
+if __name__ == "__main__":
+    unittest.main()

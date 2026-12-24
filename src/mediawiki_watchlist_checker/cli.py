@@ -1,0 +1,138 @@
+"""Command line front end: the "main executable" part of the program."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from typing import Sequence
+
+from . import config
+from .checker import check_watchlist
+from .errors import WatchlistCheckerError
+
+EXIT_NOT_FOUND = 0
+EXIT_FOUND = 1
+EXIT_ERROR = 2  # also used by argparse for usage errors
+EXIT_INTERRUPTED = 130
+
+_PROG = "mediawiki-watchlist-checker"
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse quotes a value given to a flag (--quiet=VALUE); it could be
+        # a secret.
+        head, found, _ = message.partition("ignored explicit argument")
+        super().error(head + "this option takes no value" if found else message)
+
+
+def _discard_stdout() -> None:
+    """Point a broken stdout at nothing, so that exiting cannot fail on it."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):
+        pass
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(
+        prog=_PROG,
+        allow_abbrev=False,
+        description="Check whether a wiki page appears on a MediaWiki watchlist.",
+        epilog=(
+            "Authenticate with a watchlist token "
+            f"({config.API_KEY} and {config.USER}) or, for wikis that do not "
+            f"allow anonymous reading, with a bot password ({config.BOT_USER} "
+            f"and {config.BOT_PASSWORD}); not both. These secrets and user "
+            "names cannot be given on the command line; set them in the config "
+            "file or environment. Every option can also be set there. Precedence: command line, "
+            "environment, config file. Exit status: 0 page not on the "
+            "watchlist, 1 page on the watchlist, 2 error."
+        ),
+    )
+    parser.add_argument(
+        "-w", "--wiki-url", metavar="URL",
+        help=f"URL of the wiki's main page ({config.WIKI_URL})",
+    )
+    parser.add_argument(
+        "-p", "--page", metavar="NAME",
+        help=f"wiki page to look for ({config.PAGE})",
+    )
+    parser.add_argument(
+        "-t", "--timeframe", metavar="SECONDS",
+        help=f"how far to look back, in seconds ({config.TIMEFRAME})",
+    )
+    parser.add_argument(
+        "-c", "--config", metavar="FILE",
+        help=f"file with KEY=VALUE lines ({config.CONFIG_FILE})",
+    )
+    parser.add_argument(
+        "-q", "--quiet", action="store_true", default=None,
+        help=f"print no diagnostics ({config.QUIET})",
+    )
+    parser.add_argument(
+        "--no-quiet", dest="quiet", action="store_false",
+        help="print diagnostics even if the config file or environment say quiet",
+    )
+    return parser
+
+
+def _run(argv: Sequence[str] | None) -> int:
+    parser = _build_parser()
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        # Never echo values: someone may have tried to pass a secret.
+        names = [a.split("=", 1)[0] for a in unknown if a.startswith("--")]
+        parser.error(
+            "unrecognized arguments"
+            + (f": {', '.join(names)}" if names else "")
+            + " (note: secrets and user names cannot be given on the command line)"
+        )
+
+    command_line = {
+        config.WIKI_URL: args.wiki_url,
+        config.PAGE: args.page,
+        config.TIMEFRAME: args.timeframe,
+        config.QUIET: None if args.quiet is None else str(args.quiet),
+    }
+    settings = config.load_settings(command_line, os.environ, args.config)
+
+    quiet = settings.quiet
+
+    def log(message: str) -> None:
+        nonlocal quiet
+        if not quiet:
+            # Losing diagnostics (closed pipe, full disk) must not lose the answer.
+            try:
+                print(message, flush=True)
+            except (OSError, ValueError):
+                quiet = True
+                _discard_stdout()
+
+    result = check_watchlist(settings, log)
+    return EXIT_FOUND if result.found else EXIT_NOT_FOUND
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    # Page titles may not be representable in the console's encoding.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    # Exit status 1 means "found", so no failure may ever end with it.
+    try:
+        return _run(argv)
+    except WatchlistCheckerError as exc:
+        message = f"error: {exc}"
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    except Exception as exc:
+        # Only the type: the text of an unforeseen error might hold the key.
+        message = f"unexpected error: {type(exc).__name__}"
+    try:
+        print(f"{_PROG}: {message}", file=sys.stderr)
+    except OSError:
+        pass
+    return EXIT_ERROR

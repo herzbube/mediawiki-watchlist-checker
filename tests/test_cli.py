@@ -1,0 +1,108 @@
+"""End-to-end tests: run the executable in a child process."""
+
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+from .fake_wiki import BOT_PASSWORD, BOT_USER, OWNER, TOKEN, WikiTestCase, ago
+
+SCRIPT = Path(__file__).resolve().parent.parent / "mediawiki-watchlist-checker"
+
+
+class CliTest(WikiTestCase):
+    def run_cli(self, *args, key=TOKEN, **env):
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("MWC_")}
+        if key:
+            environment.update(MWC_API_KEY=key, MWC_USER=OWNER)
+        environment.update(**env)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            env=environment, capture_output=True, text=True, timeout=60,
+        )
+
+    def args(self):
+        return ["-w", self.wiki.wiki_url(), "-p", "Main_Page", "-t", "3600"]
+
+    def test_found_exits_1(self):
+        self.wiki.entries = [("Main Page", ago(minutes=5))]
+        done = self.run_cli(*self.args())
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("Found: Main Page", done.stdout)
+        self.assertNotIn(TOKEN, done.stdout + done.stderr)
+
+    def test_not_found_exits_0(self):
+        done = self.run_cli(*self.args())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Not found", done.stdout)
+
+    def test_quiet(self):
+        for done in (self.run_cli(*self.args(), "--quiet"),
+                     self.run_cli(*self.args(), MWC_QUIET="1")):
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        done = self.run_cli(*self.args(), "--no-quiet", MWC_QUIET="1")
+        self.assertIn("Not found", done.stdout)
+
+    def test_errors_exit_2(self):
+        for done in (self.run_cli(*self.args(), "-q", key="wrong"),
+                     self.run_cli("-q"),
+                     self.run_cli("--bogus"),
+                     self.run_cli("-w", "http://127.0.0.1:1/index.php/Main_Page",
+                                  "-p", "A", "-t", "1", "-q")):
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertTrue(done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
+
+    def test_broken_stdout_keeps_the_exit_status(self):
+        self.wiki.entries = [("Main Page", ago(minutes=5))]
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("MWC_")}
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        try:
+            done = subprocess.run(
+                [sys.executable, str(SCRIPT), *self.args()],
+                env={**environment, "MWC_API_KEY": TOKEN, "MWC_USER": OWNER},
+                stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60,
+            )
+        finally:
+            os.close(write_end)
+        self.assertEqual((done.returncode, done.stderr), (1, ""))
+
+    def test_misplaced_key_is_not_echoed(self):
+        for done in (self.run_cli(*self.args(), "--no-quiet=" + TOKEN),
+                     self.run_cli(*self.args()[:-2], MWC_TIMEFRAME_SECONDS=TOKEN)):
+            self.assertEqual(done.returncode, 2)
+            self.assertNotIn(TOKEN, done.stdout + done.stderr)
+
+    def test_bot_login_on_private_wiki(self):
+        self.wiki.private = True
+        self.wiki.entries = [("Main Page", ago(minutes=5))]
+        done = self.run_cli(
+            *self.args(), key=None, MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD
+        )
+        self.assertEqual(done.returncode, 1, done.stderr)
+        output = done.stdout + done.stderr
+        self.assertNotIn(BOT_PASSWORD, output)
+        self.assertNotIn(BOT_USER, output)
+
+    def test_both_authentication_modes_are_an_error(self):
+        done = self.run_cli(
+            *self.args(), MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD
+        )
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("mutually exclusive", done.stderr)
+
+    def test_key_on_command_line_is_refused_and_not_echoed(self):
+        extras = (
+            ["--api-key", "s3cret"], ["--api-key=s3cret"], ["s3cret"],
+            ["--user", "s3cret"], ["-u", "s3cret"], ["--bot-password=s3cret"],
+        )
+        for extra in extras:
+            done = self.run_cli(*self.args(), *extra)
+            self.assertEqual(done.returncode, 2)
+            self.assertNotIn("s3cret", done.stdout + done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

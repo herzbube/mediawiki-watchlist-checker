@@ -1,0 +1,141 @@
+"""The watchlist check itself."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from .api import READ_DENIED, READ_DENIED_MESSAGE, Log, MediaWikiApi
+from .config import Settings
+from .errors import ApiError, ConfigError
+from .urls import parse_wiki_url
+
+_TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
+# MediaWiki's default for $wgRCMaxAge.
+_DEFAULT_RETENTION_SECONDS = 90 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    found: bool
+    page: str  # title as the wiki spells it
+    since: str  # start of the time frame, UTC
+    changed_at: str | None = None  # newest matching change, if found
+
+
+def _secrets(settings: Settings) -> list[str]:
+    # Real tokens and passwords are long. Masking very short (mistyped) values
+    # would only mangle unrelated words; user names may be shorter.
+    candidates = [
+        (settings.api_key, 8), (settings.bot_password, 8),
+        (settings.user, 3), (settings.bot_user, 3),
+    ]
+    return [value for value, minimum in candidates if value and len(value) >= minimum]
+
+
+def _redact(text: str, secrets: list[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "***")
+    return text
+
+
+def check_watchlist(
+    settings: Settings, log: Log = lambda message: None, timeout: float = 30.0
+) -> CheckResult:
+    """Does ``settings.page`` show up on the user's watchlist in the time frame?
+
+    Raises a WatchlistCheckerError if that cannot be determined.
+    """
+
+    secrets = _secrets(settings)
+
+    def safe_log(message: str) -> None:
+        log(_redact(message, secrets))
+
+    try:
+        return _check(settings, safe_log, timeout)
+    except ApiError as exc:
+        raise ApiError(_redact(str(exc), secrets)) from None
+    except (KeyError, TypeError, AttributeError):
+        raise ApiError("unexpected structure in the API answer") from None
+
+
+def _check(settings: Settings, log: Log, timeout: float) -> CheckResult:
+    wiki = parse_wiki_url(settings.wiki_url)
+    if wiki.url.lower().startswith("http://"):
+        log("Warning: plain http, credentials may be sent unencrypted")
+
+    api = MediaWikiApi.discover(wiki, timeout, log)
+    if settings.uses_bot_login:
+        log("Logging in with a bot password")
+        api.login(settings.bot_user, settings.bot_password)
+    elif api.siteinfo is None:
+        raise ApiError(f"{READ_DENIED_MESSAGE} (code: {READ_DENIED})")
+    if api.siteinfo is None:
+        api.fetch_siteinfo()
+    log(
+        f"Using {api.endpoint} "
+        f"({api.siteinfo.get('generator', 'unknown MediaWiki version')})"
+    )
+
+    page = _canonical_title(api, settings.page)["title"]
+    log(f"Page: {page}")
+
+    # Use the wiki's clock, so that a wrong local clock does no harm.
+    now = _server_time(api.siteinfo)
+    since = (now - timedelta(seconds=settings.timeframe_seconds)).strftime(_TIMESTAMP)
+    log(f"Time frame: the last {settings.timeframe_seconds} seconds (since {since})")
+    if settings.timeframe_seconds > _DEFAULT_RETENTION_SECONDS:
+        log(
+            "Warning: wikis forget old changes (by default after 90 days), "
+            "so the whole time frame may not be covered"
+        )
+
+    params = {
+        "list": "watchlist",
+        # Newest first; stop at the start of the time frame.
+        "wldir": "older",
+        "wlend": since,
+        # Without this only a page's latest revision is considered.
+        "wlallrev": "1",
+        "wlprop": "title|timestamp",
+        # The API leaves out "external" (e.g. Wikidata changes) by default.
+        "wltype": "edit|new|log|categorize|external",
+        "wllimit": "max",
+    }
+    if not settings.uses_bot_login:
+        params["wlowner"] = settings.user
+        params["wltoken"] = settings.api_key
+    examined = 0
+    for data in api.query_all(params):
+        # A missing list is an error, never "nothing changed".
+        entries = data["query"]["watchlist"]
+        if not isinstance(entries, list):
+            raise ApiError("unexpected structure in the API answer")
+        for entry in entries:
+            examined += 1
+            if entry.get("title") == page:
+                log(f"Found: {page} changed at {entry.get('timestamp')}")
+                return CheckResult(True, page, since, entry.get("timestamp"))
+        log(f"Examined {examined} watchlist entries so far")
+
+    log(f"Not found: {page} is not on the watchlist within the time frame")
+    return CheckResult(False, page, since)
+
+
+def _canonical_title(api: MediaWikiApi, title: str) -> dict:
+    """Let the wiki normalise a title (underscores, case, namespace aliases)."""
+    if "|" in title or any(ord(char) < 32 for char in title):
+        raise ConfigError(f"invalid page name: {title!r}")
+    pages = api.post({"titles": title}).get("query", {}).get("pages", [])
+    if len(pages) != 1 or pages[0].get("invalid") or "title" not in pages[0]:
+        raise ConfigError(f"the wiki does not accept the page name {title!r}")
+    return pages[0]
+
+
+def _server_time(siteinfo: dict) -> datetime:
+    try:
+        parsed = datetime.strptime(siteinfo["time"], _TIMESTAMP)
+    except (KeyError, TypeError, ValueError):
+        return datetime.now(timezone.utc)
+    return parsed.replace(tzinfo=timezone.utc)

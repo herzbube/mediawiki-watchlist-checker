@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mediawiki-watchlist-checker"
+version = "1.0.0"
+description = "Check whether a wiki page appears on a MediaWiki user's watchlist"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+mediawiki-watchlist-checker = "mediawiki_watchlist_checker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
