@@ -120,7 +120,7 @@ class MediaWikiApi:
         self.post({"action": "logout", "token": token})
 
     def post(self, params: Mapping[str, str]) -> dict:
-        """Run one query. POST keeps the API key out of web server logs."""
+        """Run one query. POST keeps secrets out of web server logs."""
         request = urllib.request.Request(
             self.endpoint,
             data=urlencode({**_COMMON, **params}).encode("utf-8"),
@@ -235,7 +235,7 @@ def _describe_error(error) -> str:
         return "the API reported an error"
     code = _error_code(error)
     hints = {
-        "bad_wltoken": "the API key (watchlist token) was rejected; see "
+        "bad_wltoken": "the watchlist token was rejected; see "
         "Special:Preferences, 'Watchlist', 'Manage tokens'",
         "bad_wlowner": "the wiki does not know this user",
         READ_DENIED: READ_DENIED_MESSAGE,

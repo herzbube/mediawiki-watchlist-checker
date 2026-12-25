@@ -44,7 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Check whether a wiki page appears on a MediaWiki watchlist.",
         epilog=(
             "Authenticate with a watchlist token "
-            f"({config.API_KEY} and {config.USER}) or, for wikis that do not "
+            f"({config.WATCHLIST_TOKEN} and {config.USER}) or, for wikis that do not "
             f"allow anonymous reading, with a bot password ({config.BOT_USER} "
             f"and {config.BOT_PASSWORD}); not both. These secrets and user "
             "names cannot be given on the command line; set them in the config "
@@ -129,7 +129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     except Exception as exc:
-        # Only the type: the text of an unforeseen error might hold the key.
+        # Only the type: the text of an unforeseen error might hold a secret.
         message = f"unexpected error: {type(exc).__name__}"
     try:
         print(f"{_PROG}: {message}", file=sys.stderr)

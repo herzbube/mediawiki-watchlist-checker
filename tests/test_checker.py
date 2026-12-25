@@ -8,8 +8,8 @@ from .fake_wiki import BOT_PASSWORD, BOT_USER, OWNER, TOKEN, WikiTestCase, ago
 
 
 class CheckerTest(WikiTestCase):
-    def settings(self, page="Main_Page", seconds=7 * 86400, url=None, key=TOKEN, user=OWNER):
-        return Settings(url or self.wiki.wiki_url(), page, seconds, key, user)
+    def settings(self, page="Main_Page", seconds=7 * 86400, url=None, token=TOKEN, user=OWNER):
+        return Settings(url or self.wiki.wiki_url(), page, seconds, token, user)
 
 
     def test_page_changed_inside_time_frame(self):
@@ -81,7 +81,7 @@ class CheckerTest(WikiTestCase):
 
     def test_wrong_key(self):
         with self.assertRaisesRegex(ApiError, "bad_wltoken"):
-            check_watchlist(self.settings(key="wrong"))
+            check_watchlist(self.settings(token="wrong"))
 
     def test_unknown_user(self):
         with self.assertRaisesRegex(ApiError, "bad_wlowner"):

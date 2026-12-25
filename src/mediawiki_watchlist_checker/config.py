@@ -4,7 +4,7 @@ Precedence, highest first: command line, environment variables, config file.
 
 Two ways to authenticate, mutually exclusive:
 
-* a watchlist token (``MWC_API_KEY``) together with the user name (``MWC_USER``);
+* a watchlist token (``MWC_WATCHLIST_TOKEN``) together with the user name (``MWC_USER``);
 * a bot password (``MWC_BOT_USER`` and ``MWC_BOT_PASSWORD``), which is needed
   for wikis that do not allow anonymous reading.
 
@@ -21,16 +21,16 @@ from .errors import ConfigError
 WIKI_URL = "MWC_WIKI_URL"
 PAGE = "MWC_PAGE"
 TIMEFRAME = "MWC_TIMEFRAME_SECONDS"
-API_KEY = "MWC_API_KEY"
+WATCHLIST_TOKEN = "MWC_WATCHLIST_TOKEN"
 USER = "MWC_USER"
 BOT_USER = "MWC_BOT_USER"
 BOT_PASSWORD = "MWC_BOT_PASSWORD"
 QUIET = "MWC_QUIET"
 CONFIG_FILE = "MWC_CONFIG"
 
-KEYS = (WIKI_URL, PAGE, TIMEFRAME, API_KEY, USER, BOT_USER, BOT_PASSWORD, QUIET)
+KEYS = (WIKI_URL, PAGE, TIMEFRAME, WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD, QUIET)
 # Never accepted from the command line.
-SECRET_KEYS = (API_KEY, USER, BOT_USER, BOT_PASSWORD)
+SECRET_KEYS = (WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD)
 
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
@@ -43,13 +43,13 @@ MAX_TIMEFRAME_SECONDS = 100 * 366 * 24 * 3600
 class Settings:
     """What to check, and how to authenticate.
 
-    Give either ``api_key`` and ``user``, or ``bot_user`` and ``bot_password``.
+    Give either ``watchlist_token`` and ``user``, or ``bot_user`` and ``bot_password``.
     """
 
     wiki_url: str
     page: str
     timeframe_seconds: int
-    api_key: str | None = field(default=None, repr=False)
+    watchlist_token: str | None = field(default=None, repr=False)
     user: str | None = field(default=None, repr=False)
     bot_user: str | None = field(default=None, repr=False)
     bot_password: str | None = field(default=None, repr=False)
@@ -61,13 +61,13 @@ class Settings:
             user = user[5:].strip()
         object.__setattr__(self, "user", user or None)
         bot = (self.bot_user, self.bot_password)
-        if self.api_key and any(bot):
+        if self.watchlist_token and any(bot):
             raise ConfigError(
-                f"{API_KEY} and {BOT_USER}/{BOT_PASSWORD} are mutually exclusive"
+                f"{WATCHLIST_TOKEN} and {BOT_USER}/{BOT_PASSWORD} are mutually exclusive"
             )
-        if self.api_key:
+        if self.watchlist_token:
             if not self.user:
-                raise ConfigError(f"{USER} is required together with {API_KEY}")
+                raise ConfigError(f"{USER} is required together with {WATCHLIST_TOKEN}")
         elif all(bot):
             if self.user:
                 raise ConfigError(f"{USER} cannot be combined with {BOT_USER}")
@@ -75,20 +75,20 @@ class Settings:
             raise ConfigError(f"{BOT_USER} and {BOT_PASSWORD} are needed together")
         else:
             raise ConfigError(
-                f"missing credentials: set {API_KEY} and {USER}, "
+                f"missing credentials: set {WATCHLIST_TOKEN} and {USER}, "
                 f"or {BOT_USER} and {BOT_PASSWORD}"
             )
 
     @property
     def uses_bot_login(self) -> bool:
-        return not self.api_key
+        return not self.watchlist_token
 
 
 def read_config_file(path: str) -> dict[str, str]:
     """Parse a file of KEY=VALUE lines. Blank lines and # comments are ignored.
 
     Values are taken literally (no quoting, no inline comments). Error messages
-    never include the content of a line, because it may hold the API key.
+    never include the content of a line, because it may hold a secret.
     """
     try:
         with open(path, encoding="utf-8-sig") as handle:
@@ -147,7 +147,7 @@ def load_settings(
         wiki_url=values[WIKI_URL],
         page=values[PAGE],
         timeframe_seconds=_parse_timeframe(values[TIMEFRAME]),
-        api_key=values[API_KEY],
+        watchlist_token=values[WATCHLIST_TOKEN],
         user=values[USER],
         bot_user=values[BOT_USER],
         bot_password=values[BOT_PASSWORD],

@@ -12,10 +12,10 @@ SCRIPT = Path(__file__).resolve().parent.parent / "mediawiki-watchlist-checker"
 
 
 class CliTest(WikiTestCase):
-    def run_cli(self, *args, key=TOKEN, **env):
+    def run_cli(self, *args, token=TOKEN, **env):
         environment = {k: v for k, v in os.environ.items() if not k.startswith("MWC_")}
-        if key:
-            environment.update(MWC_API_KEY=key, MWC_USER=OWNER)
+        if token:
+            environment.update(MWC_WATCHLIST_TOKEN=token, MWC_USER=OWNER)
         environment.update(**env)
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
@@ -45,7 +45,7 @@ class CliTest(WikiTestCase):
         self.assertIn("Not found", done.stdout)
 
     def test_errors_exit_2(self):
-        for done in (self.run_cli(*self.args(), "-q", key="wrong"),
+        for done in (self.run_cli(*self.args(), "-q", token="wrong"),
                      self.run_cli("-q"),
                      self.run_cli("--bogus"),
                      self.run_cli("-w", "http://127.0.0.1:1/index.php/Main_Page",
@@ -62,7 +62,7 @@ class CliTest(WikiTestCase):
         try:
             done = subprocess.run(
                 [sys.executable, str(SCRIPT), *self.args()],
-                env={**environment, "MWC_API_KEY": TOKEN, "MWC_USER": OWNER},
+                env={**environment, "MWC_WATCHLIST_TOKEN": TOKEN, "MWC_USER": OWNER},
                 stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60,
             )
         finally:
@@ -79,7 +79,7 @@ class CliTest(WikiTestCase):
         self.wiki.private = True
         self.wiki.entries = [("Main Page", ago(minutes=5))]
         done = self.run_cli(
-            *self.args(), key=None, MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD
+            *self.args(), token=None, MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD
         )
         self.assertEqual(done.returncode, 1, done.stderr)
         output = done.stdout + done.stderr
@@ -95,7 +95,7 @@ class CliTest(WikiTestCase):
 
     def test_key_on_command_line_is_refused_and_not_echoed(self):
         extras = (
-            ["--api-key", "s3cret"], ["--api-key=s3cret"], ["s3cret"],
+            ["--watchlist-token", "s3cret"], ["--watchlist-token=s3cret"], ["s3cret"],
             ["--user", "s3cret"], ["-u", "s3cret"], ["--bot-password=s3cret"],
         )
         for extra in extras:

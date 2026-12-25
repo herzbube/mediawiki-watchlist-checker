@@ -7,7 +7,7 @@ from mediawiki_watchlist_checker import config as c
 
 ENV = {
     c.WIKI_URL: "env-url", c.PAGE: "env-page",
-    c.TIMEFRAME: "1", c.API_KEY: "env-key", c.USER: "env-user",
+    c.TIMEFRAME: "1", c.WATCHLIST_TOKEN: "env-token", c.USER: "env-user",
 }
 BOT = {c.BOT_USER: "Env@bot", c.BOT_PASSWORD: "env-bot-password"}
 BASE = {c.WIKI_URL: "env-url", c.PAGE: "env-page", c.TIMEFRAME: "1"}
@@ -23,34 +23,34 @@ class ConfigTest(unittest.TestCase):
 
     def test_environment_only(self):
         settings = load_settings({}, ENV)
-        self.assertEqual((settings.page, settings.api_key, settings.quiet), ("env-page", "env-key", False))
-        self.assertNotIn("env-key", repr(settings))
+        self.assertEqual((settings.page, settings.watchlist_token, settings.quiet), ("env-page", "env-token", False))
+        self.assertNotIn("env-token", repr(settings))
 
     def test_precedence(self):
-        path = self.write("# comment\n\nMWC_PAGE = file page\nMWC_API_KEY=file=key\nMWC_QUIET=yes\n")
-        settings = load_settings({c.PAGE: "cli page", c.API_KEY: "ignored"}, ENV, path)
+        path = self.write("# comment\n\nMWC_PAGE = file page\nMWC_WATCHLIST_TOKEN=file=token\nMWC_QUIET=yes\n")
+        settings = load_settings({c.PAGE: "cli page", c.WATCHLIST_TOKEN: "ignored"}, ENV, path)
         self.assertEqual(settings.page, "cli page")
-        self.assertEqual(settings.api_key, "env-key")
+        self.assertEqual(settings.watchlist_token, "env-token")
         self.assertEqual(settings.wiki_url, "env-url")
         self.assertTrue(settings.quiet)
         self.assertEqual(load_settings({}, ENV, path).page, "env-page")
 
     def test_secrets_and_users_are_not_taken_from_the_command_line(self):
         command_line = {
-            c.API_KEY: "cli-key", c.USER: "cli-user",
+            c.WATCHLIST_TOKEN: "cli-token", c.USER: "cli-user",
             c.BOT_USER: "cli@bot", c.BOT_PASSWORD: "cli-password",
         }
         settings = load_settings(command_line, ENV)
-        self.assertEqual((settings.api_key, settings.user), ("env-key", "env-user"))
+        self.assertEqual((settings.watchlist_token, settings.user), ("env-token", "env-user"))
         self.assertEqual((settings.bot_user, settings.bot_password), (None, None))
         settings = load_settings(command_line, {**BASE, **BOT})
-        self.assertEqual((settings.bot_user, settings.api_key), ("Env@bot", None))
+        self.assertEqual((settings.bot_user, settings.watchlist_token), ("Env@bot", None))
         self.assertTrue(settings.uses_bot_login)
 
     def test_secrets_are_not_in_repr(self):
         for env in (ENV, {**BASE, **BOT}):
             text = repr(load_settings({}, env))
-            for secret in ("env-key", "env-user", "Env@bot", "env-bot-password"):
+            for secret in ("env-token", "env-user", "Env@bot", "env-bot-password"):
                 self.assertNotIn(secret, text)
 
     def test_user_prefix_is_removed(self):
@@ -60,7 +60,7 @@ class ConfigTest(unittest.TestCase):
         wrong = [
             {**ENV, **BOT},                                    # both modes
             {**ENV, c.BOT_USER: "Env@bot"},                    # both, incomplete
-            {**BASE, c.API_KEY: "k"},                          # token without user
+            {**BASE, c.WATCHLIST_TOKEN: "k"},                          # token without user
             {**BASE, c.USER: "u"},                             # user only
             {**BASE, **BOT, c.USER: "u"},                      # user with bot login
             {**BASE, c.BOT_USER: "Env@bot"},                   # half a bot login
@@ -86,7 +86,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(load_settings({}, ENV, self.write("MWC_PAGE=\n")).page, "env-page")
 
     def test_errors_do_not_leak_lines(self):
-        for text in ("secret123\n", "MWC_APIKEY=secret123\n"):
+        for text in ("secret123\n", "MWC_WATCHLISTTOKEN=secret123\n"):
             with self.assertRaises(ConfigError) as caught:
                 load_settings({}, ENV, self.write(text))
             self.assertNotIn("secret123", str(caught.exception))

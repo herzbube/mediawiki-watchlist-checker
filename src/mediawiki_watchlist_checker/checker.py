@@ -27,7 +27,7 @@ def _secrets(settings: Settings) -> list[str]:
     # Real tokens and passwords are long. Masking very short (mistyped) values
     # would only mangle unrelated words; user names may be shorter.
     candidates = [
-        (settings.api_key, 8), (settings.bot_password, 8),
+        (settings.watchlist_token, 8), (settings.bot_password, 8),
         (settings.user, 3), (settings.bot_user, 3),
     ]
     return [value for value, minimum in candidates if value and len(value) >= minimum]
@@ -121,7 +121,7 @@ def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
     }
     if not settings.uses_bot_login:
         params["wlowner"] = settings.user
-        params["wltoken"] = settings.api_key
+        params["wltoken"] = settings.watchlist_token
     examined = 0
     for data in api.query_all(params):
         # A missing list is an error, never "nothing changed".

@@ -34,8 +34,8 @@ or install it (preferably in a virtual environment):
 
 There are two ways to authenticate. Choose one and specify the parameters needed for that selection only. Mixing parameters for different authentication methods is an error.
 
-**1. Watchlist token** (parameters `MWC_API_KEY` and `MWC_USER`), for wikis that allow
-anonymous reading. The token is on your wiki under *Special:Preferences*, tab
+**1. Watchlist token** (parameters `MWC_WATCHLIST_TOKEN` and `MWC_USER`), for wikis that
+allow anonymous reading. The token is on your wiki under *Special:Preferences*, tab
 *Watchlist*, then *Manage tokens*. It gives read access to your watchlist, so
 keep it secret. `MWC_USER` is your plain user name (a leading `User:` is
 ignored).
@@ -60,7 +60,7 @@ The values are masked in diagnostics output.
 | `-w`, `--wiki-url URL` | `MWC_WIKI_URL` | URL of any page of the wiki, by convention its main page |
 | `-p`, `--page NAME` | `MWC_PAGE` | Page to look for in the watchlist |
 | `-t`, `--timeframe SECONDS` | `MWC_TIMEFRAME_SECONDS` | How far to look back, in seconds |
-| (not available) | `MWC_API_KEY` | Watchlist token (authentication method 1) |
+| (not available) | `MWC_WATCHLIST_TOKEN` | Watchlist token (authentication method 1) |
 | (not available) | `MWC_USER` | User name (authentication method 1) |
 | (not available) | `MWC_BOT_USER` | Bot user name `User@botname` (authentication method 2) |
 | (not available) | `MWC_BOT_PASSWORD` | Bot password (authentication method 2) |
@@ -227,7 +227,7 @@ result = check_watchlist(Settings(
     wiki_url="https://en.wikipedia.org/wiki/Main_Page",
     page="MediaWiki",
     timeframe_seconds=86400,
-    bot_user="User@botname",   # or: api_key=token, user="Foo"
+    bot_user="User@botname",   # or: watchlist_token=token, user="Foo"
     bot_password=password,
 ))
 print(result.found, result.changed_at)
