@@ -114,6 +114,11 @@ class MediaWikiApi:
                 "and MWC_BOT_PASSWORD)"
             )
 
+    def logout(self) -> None:
+        """End the session on the wiki."""
+        token = self.post({"meta": "tokens", "type": "csrf"})["query"]["tokens"]["csrftoken"]
+        self.post({"action": "logout", "token": token})
+
     def post(self, params: Mapping[str, str]) -> dict:
         """Run one query. POST keeps the API key out of web server logs."""
         request = urllib.request.Request(

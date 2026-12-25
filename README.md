@@ -44,8 +44,8 @@ ignored).
 for wikis that do not allow anonymous reading (error `readapidenied`). Create one at
 *Special:BotPasswords* on the wiki and grant at least "Basic rights" and "View your
 watchlist". `MWC_BOT_USER` has the form `User@botname`, exactly as the wiki shows it
-after creation. The program logs in with it and reads the watchlist of that account.
-The session is used only for this one run.
+after creation. `mediawiki-watchlist-checker` logs in with the credentials, reads the
+watchlist of that account, and then logs out.
 
 Authentication parameter values are sensitive data. `mediawiki-watchlist-checker`
 does not support specifying these parameter values on the command line because other
@@ -173,11 +173,15 @@ Notes on the output:
 2. `mediawiki-watchlist-checker` authenticates.
    - With bot credentials: `mediawiki-watchlist-checker` sends the credentials once to
      log in. It receives a session cookie from the wiki and then uses that session
-     cookie for all further requests that query the watchlist (see next step).
+     cookie for all further requests that query the watchlist (see next step). When
+     it finishes, `mediawiki-watchlist-checker` logs out, thus invalidating the session
+     cookie.
    - With a Watchlist token: `mediawiki-watchlist-checker` does not perform a login.
      Instead it sends the Watchlist token on every request that queries the watchlist
      (see next step). `mediawiki-watchlist-checker` also sends your user name on every
-     request, to identify the watchlist to query.
+     request, to identify the watchlist to query. `mediawiki-watchlist-checker` does
+     not perform a logout because there was no login, and there is no sessin cookie to
+     invalidate.
 3. `mediawiki-watchlist-checker` reads the watchlist, newest first. Several requests may
    be necessary if the watchlist is long. `mediawiki-watchlist-checker` submits requests
    until the page `mediawiki-watchlist-checker` is looking for turns up, or the start of

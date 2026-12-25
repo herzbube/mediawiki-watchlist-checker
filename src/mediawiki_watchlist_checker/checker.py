@@ -66,11 +66,27 @@ def _check(settings: Settings, log: Log, timeout: float) -> CheckResult:
         log("Warning: plain http, credentials may be sent unencrypted")
 
     api = MediaWikiApi.discover(wiki, timeout, log)
-    if settings.uses_bot_login:
-        log("Logging in with a bot password")
-        api.login(settings.bot_user, settings.bot_password)
-    elif api.siteinfo is None:
-        raise ApiError(f"{READ_DENIED_MESSAGE} (code: {READ_DENIED})")
+    if not settings.uses_bot_login:
+        if api.siteinfo is None:
+            raise ApiError(f"{READ_DENIED_MESSAGE} (code: {READ_DENIED})")
+        return _search(api, settings, log)
+
+    log("Logging in with a bot password")
+    api.login(settings.bot_user, settings.bot_password)
+    try:
+        return _search(api, settings, log)
+    finally:
+        # End the session on the wiki, whatever happened. A failing logout
+        # must neither hide the answer nor replace an error.
+        try:
+            api.logout()
+            log("Logged out")
+        except (ApiError, KeyError, TypeError, AttributeError) as exc:
+            log(f"Warning: could not log out ({type(exc).__name__}); the session "
+                "ends when the wiki expires it")
+
+
+def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
     if api.siteinfo is None:
         api.fetch_siteinfo()
     log(

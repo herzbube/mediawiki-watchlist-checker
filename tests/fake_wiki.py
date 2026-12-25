@@ -14,6 +14,7 @@ OWNER = "Herzbube"
 BOT_USER = "Herzbube@checker"
 BOT_PASSWORD = "bot-password-0123456789abcdef0123"
 SESSION = "session=abc123"
+CSRF_TOKEN = "csrftoken123+\\"
 LOGIN_TOKEN = "logintoken123+\\"
 NOW = datetime(2026, 1, 31, 12, 0, 0, tzinfo=timezone.utc)
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -46,6 +47,8 @@ class FakeWiki:
         self.forced_response = None  # (status, body) for every POST
         self.watchlist_response = None  # replaces the watchlist answer
         self.private = False  # reading requires a login
+        self.session_open = False
+        self.fail_logout = False
         self.requests = []  # (method, path, parameters)
 
         wiki = self
@@ -114,9 +117,18 @@ class FakeWiki:
         return self.base + path
 
     def answer(self, params, headers=None):
-        logged_in = SESSION in ((headers or {}).get("Cookie") or "")
+        logged_in = self.session_open and SESSION in ((headers or {}).get("Cookie") or "")
         if params.get("action") == "login":
             return self.login(params)
+        if params.get("action") == "logout":
+            if self.fail_logout:
+                return {"error": {"code": "badtoken", "info": "Invalid CSRF token."}}
+            if logged_in and params.get("token") == CSRF_TOKEN:
+                self.session_open = False
+                return {}
+            return {"error": {"code": "badtoken", "info": "Invalid CSRF token."}}
+        if params.get("meta") == "tokens" and params.get("type") == "csrf":
+            return {"query": {"tokens": {"csrftoken": CSRF_TOKEN}}}
         if params.get("meta") == "tokens" and params.get("type") == "login":
             return {"query": {"tokens": {"logintoken": LOGIN_TOKEN}}}
         if self.private and not logged_in:
@@ -138,6 +150,7 @@ class FakeWiki:
     def login(self, params):
         if (params.get("lgtoken") == LOGIN_TOKEN and params.get("lgname") == BOT_USER
                 and params.get("lgpassword") == BOT_PASSWORD):
+            self.session_open = True
             return {"login": {"result": "Success", "lgusername": OWNER}, "_login_ok": True}
         return {"login": {"result": "Failed", "reason": "Incorrect username or password entered."}}
 

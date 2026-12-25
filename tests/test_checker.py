@@ -128,6 +128,42 @@ class BotLoginTest(WikiTestCase):
         self.assertNotIn("wrong-password-123", str(caught.exception))
         self.assertFalse(self.wiki.watchlist_requests())
 
+    def logouts(self):
+        return [r for r in self.wiki.requests if r[2].get("action") == "logout"]
+
+    def test_session_is_closed_after_the_check(self):
+        self.wiki.private = True
+        check_watchlist(self.settings())
+        self.assertEqual(len(self.logouts()), 1)
+        self.assertFalse(self.wiki.session_open)
+
+    def test_session_is_closed_after_an_error(self):
+        self.wiki.private = True
+        settings = Settings(
+            self.wiki.wiki_url(), "A|B", 60, bot_user=BOT_USER, bot_password=BOT_PASSWORD
+        )
+        with self.assertRaises(ConfigError):
+            check_watchlist(settings)
+        self.assertFalse(self.wiki.session_open)
+
+    def test_failed_logout_does_not_change_the_answer(self):
+        self.wiki.private = True
+        self.wiki.fail_logout = True
+        self.wiki.entries = [("Main Page", ago(days=1))]
+        messages = []
+        self.assertTrue(check_watchlist(self.settings(), messages.append).found)
+        self.assertTrue(any("could not log out" in m for m in messages))
+
+    def test_no_logout_without_login(self):
+        check_watchlist(Settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
+        self.assertFalse(self.logouts())
+
+    def test_failed_login_needs_no_logout(self):
+        self.wiki.private = True
+        with self.assertRaises(ApiError):
+            check_watchlist(self.settings(password="wrong-password-123"))
+        self.assertFalse(self.logouts())
+
     def test_credentials_only_in_post_and_never_logged(self):
         self.wiki.private = True
         messages = []
