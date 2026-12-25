@@ -1,24 +1,23 @@
 # mediawiki-watchlist-checker
 
-Checks whether a wiki page appears on your MediaWiki watchlist within a given
-time frame, for example "has `Main_Page` been changed in the last 7 days?".
-It is meant for scripts and cron jobs: the answer is the exit status.
+Checks whether a given wiki page appears on your MediaWiki watchlist within a given
+time frame. For example: "has `Main_Page` been changed in the last 7 days?".
+
+`mediawiki-watchlist-checker` is mainly meant to be used by scripts and cron jobs.
+The exit status indicates the result of the query.
 
 | Exit status | Meaning |
 |---|---|
-| `0` | The page does **not** appear on the watchlist |
-| `1` | The page **appears** on the watchlist |
-| `2` | Error (bad parameters, network, rejected key, ...). The answer is unknown |
-| `130` | Interrupted with Ctrl-C |
-
-Note that "found" is `1`, so in a shell `if` the *success* branch means
-"nothing there". Under `set -e`, capture the status explicitly (see below).
+| `0` | The page does **not** appear on the watchlist. |
+| `1` | The page **appears** on the watchlist. |
+| `2` | Error (bad parameters, network, rejected key, ...). An error message is printed on `stderr`. |
+| `130` | Interrupted with Ctrl-C. |
 
 ## Requirements
 
 * Python 3.9 or newer, no third-party packages
-* A wiki running MediaWiki 1.27 or newer (tested against 1.35.6 and 1.39.7).
-  Wikis that do not allow anonymous reading need a bot password.
+* A wiki running MediaWiki 1.27 or newer if you authenticate via bot credentials,
+  or 1.25 or newer if you authenticate via watchlist token.
 
 ## Installation
 
@@ -33,38 +32,38 @@ or install it (preferably in a virtual environment):
 
 ## Authentication
 
-There are two ways to authenticate. Use exactly one; setting both is an error.
+There are two ways to authenticate. Choose one and specify the parameters needed for that selection only. Mixing parameters for different authentication methods is an error.
 
-**1. Watchlist token** (`MWC_API_KEY` and `MWC_USER`), for wikis that allow
+**1. Watchlist token** (parameters `MWC_API_KEY` and `MWC_USER`), for wikis that allow
 anonymous reading. The token is on your wiki under *Special:Preferences*, tab
 *Watchlist*, then *Manage tokens*. It gives read access to your watchlist, so
 keep it secret. `MWC_USER` is your plain user name (a leading `User:` is
 ignored).
 
-**2. Bot password** (`MWC_BOT_USER` and `MWC_BOT_PASSWORD`), which is required
-for wikis that do not allow anonymous reading (error `readapidenied`; ISFDB is
-one of them). Create one at *Special:BotPasswords* on the wiki and grant at
-least "Basic rights" and "View your watchlist". `MWC_BOT_USER` has the form
-`User@botname`, exactly as the wiki shows it after creation. The program logs
-in with it and reads the watchlist of that account. The session is used only
-for this one run.
+**2. Bot credentials** (`MWC_BOT_USER` and `MWC_BOT_PASSWORD`), which is required
+for wikis that do not allow anonymous reading (error `readapidenied`). Create one at
+*Special:BotPasswords* on the wiki and grant at least "Basic rights" and "View your
+watchlist". `MWC_BOT_USER` has the form `User@botname`, exactly as the wiki shows it
+after creation. The program logs in with it and reads the watchlist of that account.
+The session is used only for this one run.
 
-The secrets (`MWC_API_KEY`, `MWC_BOT_PASSWORD`) and the user names (`MWC_USER`,
-`MWC_BOT_USER`) cannot be passed on the command line, where other users could
-see them in the process list. Put them in a config file or environment
-variables. They are masked in diagnostics.
+Authentication parameter values are sensitive data. `mediawiki-watchlist-checker`
+does not support specifying these parameter values on the command line because other
+users on the same system could see the values in the list of running processes. You
+must put the values in a config file or specify them via environment variables.
+The values are masked in diagnostics output.
 
 ## Parameters
 
 | Command line | Config file / environment | Meaning |
 |---|---|---|
 | `-w`, `--wiki-url URL` | `MWC_WIKI_URL` | URL of any page of the wiki, by convention its main page |
-| `-p`, `--page NAME` | `MWC_PAGE` | Page to look for |
+| `-p`, `--page NAME` | `MWC_PAGE` | Page to look for in the watchlist |
 | `-t`, `--timeframe SECONDS` | `MWC_TIMEFRAME_SECONDS` | How far to look back, in seconds |
-| (not available) | `MWC_API_KEY` | Watchlist token (method 1) |
-| (not available) | `MWC_USER` | User name (method 1) |
-| (not available) | `MWC_BOT_USER` | Bot password user name `User@botname` (method 2) |
-| (not available) | `MWC_BOT_PASSWORD` | Bot password (method 2) |
+| (not available) | `MWC_API_KEY` | Watchlist token (authentication method 1) |
+| (not available) | `MWC_USER` | User name (authentication method 1) |
+| (not available) | `MWC_BOT_USER` | Bot user name `User@botname` (authentication method 2) |
+| (not available) | `MWC_BOT_PASSWORD` | Bot password (authentication method 2) |
 | `-q`, `--quiet` / `--no-quiet` | `MWC_QUIET` | Print no diagnostics (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`) |
 | `-c`, `--config FILE` | `MWC_CONFIG` (environment only) | Config file to read |
 
@@ -77,115 +76,142 @@ Handy time frames: 1 hour = `3600`, 1 day = `86400`, 7 days = `604800`,
 30 days = `2592000`.
 
 **Page names** may be written with spaces or underscores. The wiki itself
-normalises them, so `User_Talk:herzbube` finds `User talk:Herzbube`, and
+normalises them, so `User_Talk:foo` finds `User talk:Foo`, and
 namespace aliases and translated namespace names work.
 
 **Wiki URL**: the page named is only used to find the wiki's `api.php`. These
 URL schemes are understood.
 
-    https://isfdb.org/wiki/index.php/Main_Page
+    https://example.org/wiki/index.php/Main_Page
     https://example.org/w/index.php?title=Main_Page
-    https://example.org/wiki/Main_Page                (short URLs)
+    https://example.org/wiki/Main_Page
 
 ### Config file
 
-`KEY=VALUE` lines, using the environment variable names. Lines starting with
-`#` are comments. Values are taken literally: no quotes, no comments after a
-value. Unknown keys are an error. No file is read unless you name one.
+Lines in the config file have the format
 
-    # ~/.config/mwc.conf   (chmod 600, it contains secrets)
-    MWC_WIKI_URL=https://isfdb.org/wiki/index.php/Main_Page
-    MWC_BOT_USER=Herzbube@checker
-    MWC_BOT_PASSWORD=0123456789abcdef0123456789abcdef
+    KEY=VALUE
+
+where `KEY` must be one of the environment variable names. Unknown keys are an error.
+Values are taken literally. Lines starting with`#` are comments.
+
+Example:
+
+    # ~/.config/mwc.conf
+    MWC_WIKI_URL=https://example.org/wiki/index.php/Main_Page
+    MWC_BOT_USER=User@botname
+    MWC_BOT_PASSWORD=0123456789abcdef
     MWC_TIMEFRAME_SECONDS=604800
+
+**Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`).
 
 ## Usage examples
 
 Was the main page changed in the last 7 days?
 
-    $ mediawiki-watchlist-checker -c ~/.config/mwc.conf -p Main_Page
-    Probing API endpoint https://isfdb.org/wiki/api.php
-    Logging in with a bot password
-    Using https://isfdb.org/wiki/api.php (MediaWiki x.y.z)
-    Page: Main Page
-    Time frame: the last 604800 seconds (since 2026-12-17T12:00:00Z)
-    Found: Main Page changed at 2026-12-20T08:15:42Z
+    $ mediawiki-watchlist-checker -c ~/.config/mwc.conf -p MediaWiki
+    Looking up the API location advertised by the wiki page
+    Probing API endpoint https://en.wikipedia.org/w/api.php
+    Using https://en.wikipedia.org/w/api.php (MediaWiki 1.48.0-wmf.9)
+    Page: MediaWiki
+    Time frame: the last 432000 seconds (since 2026-12-20T01:35:22Z)
+    Found: MediaWiki changed at 2026-12-23T17:12:31Z
     $ echo $?
     1
-
-(Illustrative output.)
 
 In a script, telling all three outcomes apart:
 
     status=0
     mediawiki-watchlist-checker -c ~/.config/mwc.conf -q \
-        -p "User_Talk:Herzbube" -t 86400 || status=$?
+        -p "Talk:MediaWiki" -t 86400 || status=$?
     case $status in
         0) ;;                                   # nothing new
-        1) echo "Your talk page has changed" ;;
+        1) echo "MediaWiki talk page has changed" ;;
         *) echo "Check failed" >&2 ;;
     esac
 
 Using only environment variables:
 
-    export MWC_WIKI_URL=https://isfdb.org/wiki/index.php/Main_Page
-    export MWC_BOT_USER=Herzbube@checker
+    export MWC_WIKI_URL=https://en.wikipedia.org/wiki/Main_Page
+    export MWC_BOT_USER=User@mediawiki-watchlist-checker
     export MWC_BOT_PASSWORD=...   # better set by your secret manager
-    export MWC_PAGE=Main_Page
+    export MWC_PAGE=MediaWiki
     export MWC_TIMEFRAME_SECONDS=86400
     ./mediawiki-watchlist-checker
 
-Diagnostics go to standard output; `--quiet` suppresses them. Error messages go
-to standard error even with `--quiet`.
+Notes on the output:
+
+- Diagnostics output goes to `stdout`.
+- `--quiet` suppresses diagnostics output.
+- Error messages go to `stderr`, even when `--quiet` is specified.
 
 ## What "appears on the watchlist" means
 
-The program asks for the changes on your watchlist
-([`list=watchlist`](https://www.mediawiki.org/wiki/API:Watchlist)), not for the
-list of pages you watch.
+`mediawiki-watchlist-checker` asks the wiki for the changes on your watchlist:
 
-* A watched page that did not change in the time frame is **not** found.
-* Every kind of change counts: edits (also minor, bot and your own), new pages,
+- A watched page that did not change in the time frame is **not** found.
+- Every kind of change counts: edits (also minor, and your own), new pages,
   log entries such as deletion or protection, and category membership changes
   where the wiki records them. Your display preferences for
-  Special:Watchlist do not apply, so this can find more than you see there.
-* A **moved** page is listed under its **old** name only.
-* Wikis discard old entries, by default after 90 days
-  (`$wgRCMaxAge`). Longer time frames cannot be fully checked.
-* The time frame is measured with the wiki's clock, not yours.
+  `Special:Watchlist` do not apply, so `mediawiki-watchlist-checker` can find more
+  than you see there.
+- A **moved** page is listed under its **old** name only.
+- Wikis discard old entries, by default after 90 days (`$wgRCMaxAge`), so what
+  `mediawiki-watchlist-checker` can detect is bound by the wiki configuration.
+- The time frame is measured with the wiki's clock, not yours.
 
 ## How it works, and security
 
-1. `api.php` is located. For URLs containing `index.php` it sits next to it;
-   for short URLs the address advertised by the page is used, then
-   `/w/api.php` and `/api.php`.
-2. With a bot password, the program logs in.
-3. The wiki normalises the page name.
-4. The watchlist is read newest first, following continuation, until the page
-   turns up or the start of the time frame is reached.
+`mediawiki-watchlist-checker` uses [API:Watchlist](https://www.mediawiki.org/wiki/API:Watchlist) to perform its task.
 
-The token, the user names and the password are sent only in the body of POST
-requests, only to the same host as the wiki URL (with or without `www.`), never
-downgraded from HTTPS to HTTP, and redirects of those requests are refused.
-They are masked in diagnostics. With an `http://` URL they may travel
-unencrypted, and the program warns about that.
+1. `mediawiki-watchlist-checker` locates `api.php` by trying candidates in order and
+   accepting the first one that answers a `meta=siteinfo` request like a MediaWiki API.
+   For URLs containing `index.php`, it first tries the `api.php` in the same directory
+   as `index.php`, then the address the page advertises in its HTML (the `EditURI`
+   link). For other URLs (assumed to be "short URLs"), it first tries the address the
+   page advertises in its HTML, then `/w/api.php` and `/api.php`.
+2. `mediawiki-watchlist-checker` authenticates.
+   - With bot credentials: `mediawiki-watchlist-checker` sends the credentials once to
+     log in. It receives a session cookie from the wiki and then uses that session
+     cookie for all further requests that query the watchlist (see next step).
+   - With a Watchlist token: `mediawiki-watchlist-checker` does not perform a login.
+     Instead it sends the Watchlist token on every request that queries the watchlist
+     (see next step). `mediawiki-watchlist-checker` also sends your user name on every
+     request, to identify the watchlist to query.
+3. `mediawiki-watchlist-checker` reads the watchlist, newest first. Several requests may
+   be necessary if the watchlist is long. `mediawiki-watchlist-checker` submits requests
+   until the page `mediawiki-watchlist-checker` is looking for turns up, or the start of
+   the time frame is reached.
 
-The usual `http_proxy` / `https_proxy` variables are honoured.
+`mediawiki-watchlist-checker` sends bot credentials, or the Watchlist token and your
+user name, only in the body of POST requests, i.e. never in a URL, so that these sensitive pieces of information stay out of web server logs.
+
+`mediawiki-watchlist-checker` refuses redirects, changes to the host name (except the
+leading `www.`), and downgrades from HTTPS to HTTP. If the initial wiki URL used HTTP,
+though, sensitive information will be transmitted unencrypted.
+`mediawiki-watchlist-checker` warns about that.
+
+`mediawiki-watchlist-checker` honors the usual `http_proxy` / `https_proxy` environment
+variables.
 
 ## Troubleshooting
 
-* `bad_wltoken`: copy the token again from *Manage tokens*.
-* `readapidenied`: the wiki does not allow anonymous reading. Use a bot
-  password (method 2).
-* `login failed`: check `MWC_BOT_USER` (`User@botname`) and `MWC_BOT_PASSWORD`,
+- `bad_wltoken`: copy the token again from *Manage tokens*.
+- `readapidenied`: the wiki does not allow anonymous reading. Use bot credentials
+  (authentication method 2).
+- `login failed`: check `MWC_BOT_USER` (`User@botname`) and `MWC_BOT_PASSWORD`,
   and that the bot password has the "View your watchlist" grant.
-* `no usable MediaWiki API found`: the message lists each address tried and
+- `no usable MediaWiki API found`: the message lists each address tried and
   why it failed. If the wiki redirects to another host, use that host in
   the wiki URL.
 
 ## Development
 
-The code lives in `src/mediawiki_watchlist_checker/`. `cli.py` is the
+### CLI / library separation
+
+The code lives in `src/mediawiki_watchlist_checker/`.
+
+`cli.py` is the
 executable part (arguments, output, exit status); the other modules are the
 library, usable on its own:
 
@@ -193,14 +219,18 @@ library, usable on its own:
 from mediawiki_watchlist_checker import Settings, check_watchlist
 
 result = check_watchlist(Settings(
-    wiki_url="https://isfdb.org/wiki/index.php/Main_Page",
-    page="Main_Page",
+    wiki_url="https://en.wikipedia.org/wiki/Main_Page",
+    page="MediaWiki",
     timeframe_seconds=86400,
-    bot_user="Herzbube@checker",   # or: api_key=token, user="Herzbube"
+    bot_user="User@botname",   # or: api_key=token, user="Foo"
     bot_password=password,
 ))
 print(result.found, result.changed_at)
 ```
+
+### Testing
+
+The test code lives in `tests/`.
 
 Run the tests with:
 
@@ -208,3 +238,4 @@ Run the tests with:
 
 They start a small imitation of MediaWiki on `127.0.0.1`, so they need neither
 network access nor a real wiki.
+
