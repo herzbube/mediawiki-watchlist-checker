@@ -47,6 +47,7 @@ class FakeWiki:
         self.forced_response = None  # (status, body) for every POST
         self.watchlist_response = None  # replaces the watchlist answer
         self.private = False  # reading requires a login
+        self.challenge = False  # Cloudflare-style bot challenge for everything
         self.session_open = False
         self.fail_logout = False
         self.requests = []  # (method, path, parameters)
@@ -70,7 +71,21 @@ class FakeWiki:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def challenged(self):
+                if not wiki.challenge:
+                    return False
+                data = b"<html>Just a moment...</html>"
+                self.send_response(403)
+                self.send_header("cf-mitigated", "challenge")
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return True
+
             def do_GET(self):
+                if self.challenged():
+                    return
                 url = urlsplit(self.path)
                 params = dict(parse_qsl(url.query, keep_blank_values=True))
                 wiki.requests.append(("GET", url.path, params))
@@ -89,6 +104,8 @@ class FakeWiki:
 
             def do_POST(self):
                 length = int(self.headers["Content-Length"])
+                if self.challenged():
+                    return
                 params = dict(
                     parse_qsl(self.rfile.read(length).decode(), keep_blank_values=True)
                 )

@@ -208,6 +208,7 @@ variables.
 - `no usable MediaWiki API found`: the message lists each address tried and
   why it failed. If the wiki redirects to another host, use that host in
   the wiki URL.
+- Cloudflare's bot challenge: `mediawiki-watchlist-checker` detects when Cloudflare blocks requests with its bot challenge, and provides an explanatory error message.
 
 ## Development
 

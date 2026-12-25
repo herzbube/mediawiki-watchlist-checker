@@ -236,6 +236,16 @@ class DiscoveryTest(WikiTestCase):
             self.check("/wiki/index.php/Main_Page")
         self.assertNotIn("/stolen", [r[1] for r in self.wiki.requests])
 
+    def test_cloudflare_challenge_is_explained(self):
+        self.wiki.challenge = True
+        with self.assertRaisesRegex(ApiError, "Cloudflare.*bot challenge"):
+            self.check("/wiki/index.php/Main_Page")
+
+    def test_plain_403_gets_a_generic_hint(self):
+        self.wiki.forced_response = (403, "no")
+        with self.assertRaisesRegex(ApiError, "403.*refused the request"):
+            self.check("/wiki/index.php/Main_Page")
+
     def test_broken_answers(self):
         for response in ((500, "oops"), (200, "<html>"), (200, "[]"), (200, '{"query": 1}')):
             with self.subTest(response=response):

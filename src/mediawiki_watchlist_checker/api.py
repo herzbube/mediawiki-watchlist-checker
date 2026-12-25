@@ -130,7 +130,7 @@ class MediaWikiApi:
             with self._opener.open(request, timeout=self._timeout) as response:
                 body = response.read()
         except urllib.error.HTTPError as exc:
-            raise ApiError(f"the API answered with HTTP status {exc.code}") from None
+            raise ApiError(f"the API answered with {_describe_http_error(exc)}") from None
         except _NETWORK_ERRORS as exc:
             raise ApiError(f"request failed: {_describe_exception(exc)}") from None
         try:
@@ -202,12 +202,32 @@ def _get(url: str, timeout: float, allow_http_error: bool = False):
 
 def _describe_exception(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.HTTPError):
-        return f"HTTP status {exc.code}"
+        return _describe_http_error(exc)
     if isinstance(exc, urllib.error.URLError):
         return str(exc.reason)
     if isinstance(exc, (KeyError, TypeError, ValueError)):
         return "not a MediaWiki API answer"
     return str(exc) or type(exc).__name__
+
+
+def _describe_http_error(exc: urllib.error.HTTPError) -> str:
+    text = f"HTTP status {exc.code}"
+    headers = exc.headers
+    if headers is not None and (headers.get("cf-mitigated") or "").lower() == "challenge":
+        return (
+            f"{text}: Cloudflare, which protects this site, demanded a bot "
+            "challenge that this program cannot answer. The wiki itself was "
+            "not reached. Try again later, or ask the site operators to allow "
+            "API clients"
+        )
+    if exc.code == 403:
+        return (
+            f"{text}: the server refused the request (some sites block "
+            "automated clients)"
+        )
+    if exc.code == 429:
+        return f"{text}: too many requests; try again later"
+    return text
 
 
 def _describe_error(error) -> str:
