@@ -3,8 +3,12 @@
 Checks whether a given wiki page appears on your MediaWiki watchlist within a given
 time frame. For example: "has `Main_Page` been changed in the last 7 days?".
 
-`mediawiki-watchlist-checker` is mainly meant to be used by scripts and cron jobs.
-The exit status indicates the result of the query.
+`mediawiki-watchlist-checker` is mainly intended to be used as a CLI tool (see the
+[Usage examples](#usage-examples) section below), but its functionality is also
+available as a software library (see the [CLI / library separation](#cli-library-separation) section below).
+
+As CLI tool, `mediawiki-watchlist-checker` is mainly meant to be used by scripts and
+cron jobs. The exit status indicates the result of the query.
 
 | Exit status | Meaning |
 |---|---|
@@ -109,6 +113,7 @@ Example:
 
 **Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`).
 
+<a id="usage-examples"></a>
 ## Usage examples
 
 Was the main page changed in the last 7 days?
@@ -164,7 +169,7 @@ Notes on the output:
   `mediawiki-watchlist-checker` can detect is bound by the wiki configuration.
 - The time frame is measured with the wiki's clock, not yours.
 
-## How it works, and security
+## How it works
 
 `mediawiki-watchlist-checker` uses [API:Watchlist](https://www.mediawiki.org/wiki/API:Watchlist) to perform its task.
 
@@ -216,6 +221,7 @@ variables.
 
 ## Development
 
+<a id="cli-library-separation"></a>
 ### CLI / library separation
 
 The code lives in `src/mediawiki_watchlist_checker/`.
