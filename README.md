@@ -13,6 +13,10 @@ The exit status indicates the result of the query.
 | `2` | Error (bad parameters, network, rejected key, ...). An error message is printed on `stderr`. |
 | `130` | Interrupted with Ctrl-C. |
 
+## AI use
+
+`mediawiki-watchlist-checker` was 100% vibe coded with the help of Claude Code. This README was also started by Claude Code, but then substantially edited to (hopefully) make it more palateable for human readers.
+
 ## Requirements
 
 * Python 3.9 or newer, no third-party packages
