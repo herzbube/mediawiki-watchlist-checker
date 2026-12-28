@@ -130,7 +130,10 @@ class MediaWikiApi:
             with self._opener.open(request, timeout=self._timeout) as response:
                 body = response.read()
         except urllib.error.HTTPError as exc:
-            raise ApiError(f"the API answered with {_describe_http_error(exc)}") from None
+            with exc:  # an HTTPError holds the response; close it
+                raise ApiError(
+                    f"the API answered with {_describe_http_error(exc)}"
+                ) from None
         except _NETWORK_ERRORS as exc:
             raise ApiError(f"request failed: {_describe_exception(exc)}") from None
         try:
@@ -193,16 +196,15 @@ def _get(url: str, timeout: float, allow_http_error: bool = False):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read(), response.geturl()
     except urllib.error.HTTPError as exc:
-        # A page that was never created answers 404 but still is a
-        # complete MediaWiki page.
-        if allow_http_error:
-            return exc.read(), exc.geturl()
-        raise
+        with exc:  # an HTTPError holds the response; close it
+            # A page that was never created answers 404 but still is a
+            # complete MediaWiki page.
+            if allow_http_error:
+                return exc.read(), exc.geturl()
+            raise ApiError(_describe_http_error(exc)) from None
 
 
 def _describe_exception(exc: BaseException) -> str:
-    if isinstance(exc, urllib.error.HTTPError):
-        return _describe_http_error(exc)
     if isinstance(exc, urllib.error.URLError):
         return str(exc.reason)
     if isinstance(exc, (KeyError, TypeError, ValueError)):
