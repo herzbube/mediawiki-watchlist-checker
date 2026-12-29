@@ -27,11 +27,12 @@ import urllib.request
 from typing import Callable, Iterator, Mapping
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
+from ._version import __version__
 from .errors import ApiError
 from .text import clean
 from .urls import WikiUrl, find_edit_uri, is_safe_endpoint
 
-USER_AGENT = "mediawiki-watchlist-checker/1.0"
+USER_AGENT = f"mediawiki-watchlist-checker/{__version__}"
 _COMMON = {"action": "query", "format": "json", "formatversion": "2"}
 _NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
 # Raised for hostile input, such as JSON nested thousands of levels deep.
