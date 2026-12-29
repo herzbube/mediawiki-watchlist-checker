@@ -200,8 +200,11 @@ Notes on the output:
 `mediawiki-watchlist-checker` sends bot credentials, or the Watchlist token and your
 user name, only in the body of POST requests, i.e. never in a URL, so that these sensitive pieces of information stay out of web server logs.
 
-`mediawiki-watchlist-checker` refuses redirects, changes to the host name (except the
-leading `www.`), and downgrades from HTTPS to HTTP.
+`mediawiki-watchlist-checker` never follows a redirect of a request that carries
+credentials. The anonymous requests that look for `api.php` follow redirects only
+within the wiki's host (except for the leading `www.`), and never to a less secure
+address (HTTPS to HTTP) or to another protocol such as `ftp://`. Nothing is ever sent
+to another host.
 
 `mediawiki-watchlist-checker` also refuses to send credentials (the Watchlist token, or
 the bot credentials) to an `http://` API address, because they would travel

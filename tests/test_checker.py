@@ -351,9 +351,23 @@ class DiscoveryTest(WikiTestCase):
     def test_redirect_to_foreign_host_refused(self):
         other = self.wiki.base.replace("127.0.0.1", "localhost")
         self.wiki.redirect_api_to = f"{other}/elsewhere/api.php"
-        with self.assertRaisesRegex(ApiError, "no usable MediaWiki API"):
+        with self.assertRaisesRegex(ApiError, "(?s)no usable MediaWiki API.*redirect refused"):
             self.check("/wiki/index.php/Main_Page")
         self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+        # The anonymous request did not even reach the other host.
+        self.assertNotIn("/elsewhere/api.php", [r[1] for r in self.wiki.requests])
+
+    def test_redirect_to_ftp_is_refused(self):
+        self.wiki.redirect_api_to = "ftp://127.0.0.1:9/x"
+        with self.assertRaisesRegex(ApiError, "redirect refused") as caught:
+            self.check("/wiki/index.php/Main_Page")
+        self.assertNotIn("ftp error", str(caught.exception))
+
+    def test_redirect_within_the_host_is_followed(self):
+        self.wiki.moved_from = "/wiki/api.php"
+        self.wiki.api_path = "/moved/api.php"
+        self.check("/wiki/index.php/Main_Page")
+        self.assertTrue([r for r in self.wiki.requests if r[1] == "/moved/api.php"])
 
     def test_redirected_post_is_not_followed(self):
         self.wiki.redirect_post_to = self.wiki.base + "/stolen"

@@ -65,6 +65,7 @@ class FakeWiki:
         self.watchlist_response = None  # replaces the watchlist answer
         self.private = False  # reading requires a login
         self.challenge = False  # Cloudflare-style bot challenge for everything
+        self.moved_from = None  # path that redirects to api_path, same host
         self.probe_response = None  # raw body for GETs of api_path
         self.delay = 0.0  # seconds to wait before answering
         self.endless = False  # a watchlist that never ends
@@ -111,6 +112,8 @@ class FakeWiki:
                 url = urlsplit(self.path)
                 params = dict(parse_qsl(url.query, keep_blank_values=True))
                 wiki.requests.append(("GET", url.path, params))
+                if wiki.moved_from and url.path == wiki.moved_from:
+                    return self.send(301, "", location=f"{wiki.api_path}?{url.query}")
                 if url.path == wiki.api_path:
                     if wiki.redirect_api_to:
                         target = f"{wiki.redirect_api_to}?{url.query}"

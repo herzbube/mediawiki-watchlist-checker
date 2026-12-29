@@ -77,6 +77,22 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only where credentials could safely be sent as well.
+
+    The anonymous requests carry no secrets, but they must not be steered to
+    other hosts (or to ftp:// and the like) either.
+    """
+
+    def __init__(self, origin: str):
+        self._origin = origin
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_safe_endpoint(self._origin, newurl):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class MediaWikiApi:
     def __init__(
         self, endpoint: str, siteinfo: dict | None, timeout: float, log: Log,
@@ -115,7 +131,7 @@ class MediaWikiApi:
             log(f"Probing API endpoint {shown}")
             query = urlencode({**_COMMON, "meta": "siteinfo", "siprop": "general"})
             try:
-                body, final_url = _get(f"{candidate}?{query}", timeout, deadline)
+                body, final_url = _get(f"{candidate}?{query}", timeout, deadline, wiki.url)
                 data = json.loads(body)
                 error = data.get("error") if isinstance(data, dict) else None
                 if error and _error_code(error) == READ_DENIED:
@@ -238,7 +254,7 @@ def _candidates(
     log("Looking up the API location advertised by the wiki page")
     try:
         body, final_url = _get(
-            wiki.url, timeout, deadline, allow_http_error=True,
+            wiki.url, timeout, deadline, wiki.url, allow_http_error=True,
             limit=MAX_PAGE_BYTES, truncate=True,
         )
         advertised = find_edit_uri(body.decode("utf-8", "replace"), final_url)
@@ -277,17 +293,22 @@ def _read_limited(
 
 
 def _get(
-    url: str, timeout: float, deadline: Deadline, allow_http_error: bool = False,
-    limit: int | None = None, truncate: bool = False,
+    url: str, timeout: float, deadline: Deadline, origin: str,
+    allow_http_error: bool = False, limit: int | None = None, truncate: bool = False,
 ):
-    """GET without secrets. Returns (body, URL after redirects)."""
+    """GET without secrets. Returns (body, URL after redirects).
+
+    Redirects are followed only within the host (and security level) of
+    ``origin``.
+    """
     limit = MAX_API_RESPONSE_BYTES if limit is None else limit
     # Browsers show spaces and non-ASCII characters unencoded; encode them.
     url = quote(url.split("#", 1)[0], safe=":/?&=%@!$'()*+,;[]~-._")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         timeout = deadline.timeout(timeout)
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_SameHostRedirect(origin))
+        with opener.open(request, timeout=timeout) as response:
             return _read_limited(response, limit, deadline, truncate), response.geturl()
     except urllib.error.HTTPError as exc:
         with exc:  # an HTTPError holds the response; close it
@@ -315,6 +336,11 @@ def _describe_http_error(exc: urllib.error.HTTPError) -> str:
             "challenge that this program cannot answer. The wiki itself was "
             "not reached. Try again later, or ask the site operators to allow "
             "API clients"
+        )
+    if 300 <= exc.code < 400:
+        return (
+            f"{text}: redirect refused, it would leave the wiki's host or be "
+            "less secure; use the wiki's real URL"
         )
     if exc.code == 403:
         return (
