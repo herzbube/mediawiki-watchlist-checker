@@ -110,6 +110,7 @@ def _check(
         return _search(api, settings, log)
 
     log("Logging in with a bot password")
+    assert settings.bot_user and settings.bot_password  # checked by Settings
     api.login(settings.bot_user, settings.bot_password)
     try:
         return _search(api, settings, log)
@@ -125,18 +126,17 @@ def _check(
 
 
 def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
-    if api.siteinfo is None:
-        api.fetch_siteinfo()
+    siteinfo = api.siteinfo if api.siteinfo is not None else api.fetch_siteinfo()
     log(
         f"Using {api.endpoint} "
-        f"({clean(api.siteinfo.get('generator', 'unknown MediaWiki version'))})"
+        f"({clean(siteinfo.get('generator', 'unknown MediaWiki version'))})"
     )
 
     page = clean(_canonical_title(api, settings.page)["title"])
     log(f"Page: {page}")
 
     # Use the wiki's clock, so that a wrong local clock does no harm.
-    now = _server_time(api.siteinfo)
+    now = _server_time(siteinfo)
     since = (now - timedelta(seconds=settings.timeframe_seconds)).strftime(_TIMESTAMP)
     log(f"Time frame: the last {settings.timeframe_seconds} seconds (since {since})")
     if settings.timeframe_seconds > _DEFAULT_RETENTION_SECONDS:
@@ -158,6 +158,7 @@ def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
         "wllimit": "max",
     }
     if not settings.uses_bot_login:
+        assert settings.user and settings.watchlist_token  # checked by Settings
         params["wlowner"] = settings.user
         params["wltoken"] = settings.watchlist_token
     examined = 0

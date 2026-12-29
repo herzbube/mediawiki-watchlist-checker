@@ -265,10 +265,10 @@ def _candidates(
         log(f"Could not load the wiki page: {_describe_exception(exc)}")
         advertised = None
 
-    for candidate in (advertised, *wiki.api_candidates):
-        if candidate and candidate not in tried:
-            tried.add(candidate)
-            yield candidate
+    for address in (advertised, *wiki.api_candidates):
+        if address and address not in tried:
+            tried.add(address)
+            yield address
 
 
 def _read_limited(

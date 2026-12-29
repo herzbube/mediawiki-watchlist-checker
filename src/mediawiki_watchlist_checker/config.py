@@ -183,7 +183,7 @@ def load_settings(
         _warn_if_readable_by_others(path, file_values, warn)
 
     def lookup(key: str) -> str | None:
-        sources = [environ, file_values]
+        sources: list[Mapping[str, str | None]] = [environ, file_values]
         if key not in SECRET_KEYS:
             sources.insert(0, command_line)
         for source in sources:
@@ -193,14 +193,15 @@ def load_settings(
         return None
 
     values = {key: lookup(key) for key in KEYS}
+    wiki_url, page, timeframe = values[WIKI_URL], values[PAGE], values[TIMEFRAME]
     missing = [k for k in (WIKI_URL, PAGE, TIMEFRAME) if not values[k]]
-    if missing:
+    if missing or not (wiki_url and page and timeframe):
         raise ConfigError("missing required parameter(s): " + ", ".join(missing))
 
     return Settings(
-        wiki_url=values[WIKI_URL],
-        page=values[PAGE],
-        timeframe_seconds=_parse_timeframe(values[TIMEFRAME]),
+        wiki_url=wiki_url,
+        page=page,
+        timeframe_seconds=_parse_timeframe(timeframe),
         watchlist_token=values[WATCHLIST_TOKEN],
         user=values[USER],
         bot_user=values[BOT_USER],
