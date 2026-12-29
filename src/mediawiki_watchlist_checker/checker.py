@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from .api import READ_DENIED, READ_DENIED_MESSAGE, Log, MediaWikiApi
+from .api import DEFAULT_MAX_SECONDS, READ_DENIED, READ_DENIED_MESSAGE, Deadline, Log, MediaWikiApi
 from .config import ALLOW_PLAIN_HTTP, Settings
 from .errors import ApiError, ConfigError
 from .text import clean
@@ -57,11 +57,13 @@ def _redact(text: str, secrets: list[str]) -> str:
 
 
 def check_watchlist(
-    settings: Settings, log: Log = lambda message: None, timeout: float = 30.0
+    settings: Settings, log: Log = lambda message: None, timeout: float = 30.0,
+    max_seconds: float = DEFAULT_MAX_SECONDS,
 ) -> CheckResult:
     """Does ``settings.page`` show up on the user's watchlist in the time frame?
 
-    Raises a WatchlistCheckerError if that cannot be determined.
+    ``timeout`` limits each wait for the wiki, ``max_seconds`` the whole check.
+    Raises a WatchlistCheckerError if the answer cannot be determined.
     """
 
     secrets = _secrets(settings)
@@ -71,17 +73,19 @@ def check_watchlist(
         log(_redact(clean(message), secrets))
 
     try:
-        return _check(settings, safe_log, timeout)
+        return _check(settings, safe_log, timeout, Deadline(max_seconds))
     except ApiError as exc:
         raise ApiError(_redact(clean(exc, keep_newlines=True), secrets)) from None
     except (KeyError, TypeError, AttributeError):
         raise ApiError("unexpected structure in the API answer") from None
 
 
-def _check(settings: Settings, log: Log, timeout: float) -> CheckResult:
+def _check(
+    settings: Settings, log: Log, timeout: float, deadline: Deadline
+) -> CheckResult:
     wiki = parse_wiki_url(settings.wiki_url)
 
-    api = MediaWikiApi.discover(wiki, timeout, log)
+    api = MediaWikiApi.discover(wiki, timeout, log, deadline)
     if api.endpoint.lower().startswith("http://"):
         # Everything so far was anonymous. Credentials are only sent from here.
         if not settings.allow_plain_http:

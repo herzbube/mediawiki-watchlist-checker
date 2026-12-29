@@ -21,6 +21,7 @@ from __future__ import annotations
 import http.client
 import http.cookiejar
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Callable, Iterator, Mapping
@@ -36,6 +37,32 @@ _NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 Log = Callable[[str], None]
 
+# Limits against a wiki that never stops talking.
+MAX_API_RESPONSE_BYTES = 16 * 1024 * 1024
+# Only the head of a page is needed to find the API address.
+MAX_PAGE_BYTES = 1024 * 1024
+# 500 changes per batch, so this covers 500,000 changes.
+MAX_BATCHES = 1000
+DEFAULT_MAX_SECONDS = 300.0
+_CHUNK_BYTES = 64 * 1024
+
+
+class Deadline:
+    """A time limit for a whole run. The socket timeout only limits one wait."""
+
+    def __init__(self, seconds: float):
+        self._end = time.monotonic() + seconds
+        self._seconds = seconds
+
+    def check(self) -> None:
+        if time.monotonic() >= self._end:
+            raise ApiError(f"time limit of {self._seconds:g} seconds exceeded")
+
+    def timeout(self, per_request: float) -> float:
+        """The socket timeout to use now; raises if time is up."""
+        self.check()
+        return max(0.001, min(per_request, self._end - time.monotonic()))
+
 READ_DENIED = "readapidenied"
 READ_DENIED_MESSAGE = (
     "this wiki does not allow anonymous read access; log in with a bot "
@@ -50,13 +77,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class MediaWikiApi:
     def __init__(
-        self, endpoint: str, siteinfo: dict | None, timeout: float, log: Log
+        self, endpoint: str, siteinfo: dict | None, timeout: float, log: Log,
+        deadline: Deadline | None = None,
     ):
         self.endpoint = endpoint
         # None if the wiki refused to tell before logging in.
         self.siteinfo = siteinfo
         self._timeout = timeout
         self._log = log
+        self._deadline = deadline or Deadline(DEFAULT_MAX_SECONDS)
         # Requests carrying secrets must not be redirected elsewhere. The
         # cookies of a login stay in this object.
         self._opener = urllib.request.build_opener(
@@ -65,15 +94,18 @@ class MediaWikiApi:
 
     @classmethod
     def discover(
-        cls, wiki: WikiUrl, timeout: float, log: Log
+        cls, wiki: WikiUrl, timeout: float, log: Log,
+        deadline: Deadline | None = None,
     ) -> "MediaWikiApi":
         """Find api.php. No secrets are sent while doing so.
 
         On a wiki that requires logging in to read, the endpoint is accepted
         although its site information is still unknown (``siteinfo`` is None).
         """
+        deadline = deadline or Deadline(DEFAULT_MAX_SECONDS)
         failures: list[str] = []
-        for candidate in _candidates(wiki, timeout, log):
+        for candidate in _candidates(wiki, timeout, log, deadline):
+            deadline.check()
             shown = clean(candidate)
             if not is_safe_endpoint(wiki.url, candidate):
                 failures.append(f"{shown}: not on the same host or less secure")
@@ -81,7 +113,7 @@ class MediaWikiApi:
             log(f"Probing API endpoint {shown}")
             query = urlencode({**_COMMON, "meta": "siteinfo", "siprop": "general"})
             try:
-                body, final_url = _get(f"{candidate}?{query}", timeout)
+                body, final_url = _get(f"{candidate}?{query}", timeout, deadline)
                 data = json.loads(body)
                 error = data.get("error") if isinstance(data, dict) else None
                 if error and _error_code(error) == READ_DENIED:
@@ -105,7 +137,7 @@ class MediaWikiApi:
                     "or less secure; use that wiki's URL if you trust it"
                 )
                 continue
-            return cls(endpoint, siteinfo, timeout, log)
+            return cls(endpoint, siteinfo, timeout, log, deadline)
 
         raise ApiError(
             "no usable MediaWiki API found:\n  " + "\n  ".join(failures)
@@ -134,6 +166,8 @@ class MediaWikiApi:
 
     def logout(self) -> None:
         """End the session on the wiki."""
+        # Ending the session is wanted even if the time limit is used up.
+        self._deadline = Deadline(self._timeout)
         token = self.post({"meta": "tokens", "type": "csrf"})["query"]["tokens"]["csrftoken"]
         self.post({"action": "logout", "token": token})
 
@@ -145,14 +179,16 @@ class MediaWikiApi:
             headers={"User-Agent": USER_AGENT},
         )
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
-                body = response.read()
+            timeout = self._deadline.timeout(self._timeout)
+            with self._opener.open(request, timeout=timeout) as response:
+                body = _read_limited(response, MAX_API_RESPONSE_BYTES, self._deadline)
         except urllib.error.HTTPError as exc:
             with exc:  # an HTTPError holds the response; close it
                 raise ApiError(
                     f"the API answered with {_describe_http_error(exc)}"
                 ) from None
         except _NETWORK_ERRORS as exc:
+            self._deadline.check()  # a timeout may just be the time limit
             raise ApiError(f"request failed: {_describe_exception(exc)}") from None
         try:
             data = json.loads(body)
@@ -171,7 +207,7 @@ class MediaWikiApi:
         """Yield one answer per result batch, following API continuation."""
         continuation: dict = {"continue": ""}
         seen: set[str] = set()
-        while True:
+        for _ in range(MAX_BATCHES):
             data = self.post({**params, **continuation})
             yield data
             if "continue" not in data:
@@ -181,9 +217,12 @@ class MediaWikiApi:
             if marker in seen:
                 raise ApiError("the API repeated a continuation marker")
             seen.add(marker)
+        raise ApiError(f"the result has more than {MAX_BATCHES} batches; giving up")
 
 
-def _candidates(wiki: WikiUrl, timeout: float, log: Log) -> Iterator[str]:
+def _candidates(
+    wiki: WikiUrl, timeout: float, log: Log, deadline: Deadline
+) -> Iterator[str]:
     """Endpoints to try, best first. The page is only loaded when needed."""
     tried: set[str] = set()
     if not wiki.short_url:
@@ -193,7 +232,10 @@ def _candidates(wiki: WikiUrl, timeout: float, log: Log) -> Iterator[str]:
 
     log("Looking up the API location advertised by the wiki page")
     try:
-        body, final_url = _get(wiki.url, timeout, allow_http_error=True)
+        body, final_url = _get(
+            wiki.url, timeout, deadline, allow_http_error=True,
+            limit=MAX_PAGE_BYTES, truncate=True,
+        )
         advertised = find_edit_uri(body.decode("utf-8", "replace"), final_url)
     except _NETWORK_ERRORS as exc:
         log(f"Could not load the wiki page: {_describe_exception(exc)}")
@@ -205,20 +247,49 @@ def _candidates(wiki: WikiUrl, timeout: float, log: Log) -> Iterator[str]:
             yield candidate
 
 
-def _get(url: str, timeout: float, allow_http_error: bool = False):
+def _read_limited(
+    response, limit: int, deadline: Deadline, truncate: bool = False
+) -> bytes:
+    """Read at most ``limit`` bytes, and never past the deadline.
+
+    A longer answer is an error, or with ``truncate`` just cut off.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        deadline.check()
+        # One byte more than allowed shows that there is too much.
+        chunk = response.read(min(_CHUNK_BYTES, limit - total + 1))
+        if not chunk:
+            return b"".join(chunks)
+        total += len(chunk)
+        if total > limit:
+            if truncate:
+                chunks.append(chunk[: len(chunk) - (total - limit)])
+                return b"".join(chunks)
+            raise ApiError(f"the answer is larger than {limit} bytes; giving up")
+        chunks.append(chunk)
+
+
+def _get(
+    url: str, timeout: float, deadline: Deadline, allow_http_error: bool = False,
+    limit: int | None = None, truncate: bool = False,
+):
     """GET without secrets. Returns (body, URL after redirects)."""
+    limit = MAX_API_RESPONSE_BYTES if limit is None else limit
     # Browsers show spaces and non-ASCII characters unencoded; encode them.
     url = quote(url.split("#", 1)[0], safe=":/?&=%@!$'()*+,;[]~-._")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
+        timeout = deadline.timeout(timeout)
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read(), response.geturl()
+            return _read_limited(response, limit, deadline, truncate), response.geturl()
     except urllib.error.HTTPError as exc:
         with exc:  # an HTTPError holds the response; close it
             # A page that was never created answers 404 but still is a
             # complete MediaWiki page.
             if allow_http_error:
-                return exc.read(), exc.geturl()
+                return _read_limited(exc, limit, deadline, truncate), exc.geturl()
             raise ApiError(_describe_http_error(exc)) from None
 
 

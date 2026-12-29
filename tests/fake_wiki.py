@@ -19,6 +19,7 @@
 import json
 import os
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,6 +65,9 @@ class FakeWiki:
         self.watchlist_response = None  # replaces the watchlist answer
         self.private = False  # reading requires a login
         self.challenge = False  # Cloudflare-style bot challenge for everything
+        self.delay = 0.0  # seconds to wait before answering
+        self.endless = False  # a watchlist that never ends
+        self.page_padding = ""  # put before the link in a wiki page
         self.session_open = False
         self.fail_logout = False
         self.requests = []  # (method, path, parameters)
@@ -100,6 +104,7 @@ class FakeWiki:
                 return True
 
             def do_GET(self):
+                time.sleep(wiki.delay)
                 if self.challenged():
                     return
                 url = urlsplit(self.path)
@@ -116,10 +121,11 @@ class FakeWiki:
                     f'<link rel="EditURI" type="application/rsd+xml" href="{wiki.edit_uri}"/>'
                     if wiki.edit_uri else ""
                 )
-                self.send(200, f"<html><head>{link}</head></html>", "text/html")
+                self.send(200, f"<html><head>{wiki.page_padding}{link}</head></html>", "text/html")
 
             def do_POST(self):
                 length = int(self.headers["Content-Length"])
+                time.sleep(wiki.delay)
                 if self.challenged():
                     return
                 params = dict(
@@ -193,6 +199,10 @@ class FakeWiki:
                 return {"error": {"code": "bad_wlowner", "info": "no such user"}}
             if params.get("wltoken") != TOKEN:
                 return {"error": {"code": "bad_wltoken", "info": "bad token"}}
+        if self.endless:
+            offset = int(params.get("wlcontinue", "0"))
+            return {"query": {"watchlist": []},
+                    "continue": {"wlcontinue": str(offset + 1), "continue": "-||"}}
         rows = [e for e in self.entries if e[1] >= params["wlend"]]
         offset = int(params.get("wlcontinue", "0"))
         batch = rows[offset:offset + self.batch_size]

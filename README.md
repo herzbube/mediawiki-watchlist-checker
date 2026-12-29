@@ -214,6 +214,12 @@ run. A wiki URL that starts with `http://` but whose API address turns out to be
 `mediawiki-watchlist-checker` honors the usual `http_proxy` / `https_proxy` environment
 variables.
 
+`mediawiki-watchlist-checker` limits what a misbehaving wiki can make it do: an answer
+may not be larger than 16 MiB (a wiki page is only read up to 1 MiB), a watchlist may
+not span more than 1000 result batches, and a run may not take longer than 5 minutes
+altogether, besides the 30 seconds that each wait for the wiki may take. When the
+time is used up, `mediawiki-watchlist-checker` still logs out.
+
 Text that the wiki sends, such as error messages, is shown with control characters
 escaped (for example `\x1b`), so that a hostile wiki cannot manipulate your terminal.
 

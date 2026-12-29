@@ -15,7 +15,9 @@
 # limitations under the License.
 
 import unittest
+from unittest import mock
 
+from mediawiki_watchlist_checker import api as api_module
 from mediawiki_watchlist_checker import (
     ApiError, ConfigError, Settings, check_watchlist,
 )
@@ -233,6 +235,59 @@ class BotLoginTest(WikiTestCase):
         with self.assertRaisesRegex(ApiError, "not on the same host"):
             check_watchlist(settings)
         self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+
+
+class LimitsTest(WikiTestCase):
+    def settings(self):
+        return make_settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER)
+
+    def test_oversized_answer_is_refused(self):
+        self.wiki.watchlist_response = {
+            "query": {"watchlist": [{"title": "x" * 5000, "timestamp": ago()}]}
+        }
+        with mock.patch.object(api_module, "MAX_API_RESPONSE_BYTES", 1000):
+            with self.assertRaisesRegex(ApiError, "larger than 1000 bytes"):
+                check_watchlist(self.settings())
+
+    def test_answer_exactly_at_the_limit_is_accepted(self):
+        with mock.patch.object(api_module, "MAX_API_RESPONSE_BYTES", 100000):
+            self.assertFalse(check_watchlist(self.settings()).found)
+
+    def test_oversized_page_is_cut_off_not_refused(self):
+        self.wiki.api_path = "/custom/api.php"
+        self.wiki.edit_uri = "/custom/api.php?action=rsd"
+        settings = make_settings(self.wiki.wiki_url("/wiki/Main_Page"), "Main_Page", 60, TOKEN, OWNER)
+        self.assertFalse(check_watchlist(settings).found)  # link found
+        self.wiki.page_padding = "<!--" + "x" * 5000 + "-->"
+        check_watchlist(settings)  # still found, padding is below the limit
+        with mock.patch.object(api_module, "MAX_PAGE_BYTES", 1000):
+            with self.assertRaisesRegex(ApiError, "no usable MediaWiki API"):
+                check_watchlist(settings)  # the link was cut off
+
+    def test_endless_continuation_is_stopped(self):
+        self.wiki.endless = True
+        with mock.patch.object(api_module, "MAX_BATCHES", 5):
+            with self.assertRaisesRegex(ApiError, "more than 5 batches"):
+                check_watchlist(self.settings())
+        self.assertEqual(len(self.wiki.watchlist_requests()), 5)
+
+    def test_total_time_is_limited(self):
+        self.wiki.delay = 0.2
+        with self.assertRaisesRegex(ApiError, "time limit of 0.5 seconds"):
+            check_watchlist(self.settings(), max_seconds=0.5)
+
+    def test_logout_still_happens_after_the_time_limit(self):
+        self.wiki.private = True
+        self.wiki.delay = 0.15
+        settings = make_settings(
+            self.wiki.wiki_url(), "Main_Page", 60,
+            bot_user=BOT_USER, bot_password=BOT_PASSWORD,
+        )
+        with self.assertRaisesRegex(ApiError, "time limit"):
+            check_watchlist(settings, max_seconds=0.7)
+        self.assertTrue([r for r in self.wiki.requests if r[2].get("action") == "login"])
+        self.assertTrue([r for r in self.wiki.requests if r[2].get("action") == "logout"])
+        self.assertFalse(self.wiki.session_open)
 
 
 class PlainHttpTest(WikiTestCase):
