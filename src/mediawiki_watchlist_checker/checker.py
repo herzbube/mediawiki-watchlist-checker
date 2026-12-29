@@ -111,18 +111,25 @@ def _check(
 
     log("Logging in with a bot password")
     assert settings.bot_user and settings.bot_password  # checked by Settings
-    api.login(settings.bot_user, settings.bot_password)
+    login_failed = False
     try:
+        try:
+            api.login(settings.bot_user, settings.bot_password)
+        except ApiError:
+            login_failed = True  # no session, so nothing to end
+            raise
         return _search(api, settings, log)
     finally:
-        # End the session on the wiki, whatever happened. A failing logout
-        # must neither hide the answer nor replace an error.
-        try:
-            api.logout()
-            log("Logged out")
-        except (ApiError, KeyError, TypeError, AttributeError) as exc:
-            log(f"Warning: could not log out ({type(exc).__name__}); the session "
-                "ends when the wiki expires it")
+        # End the session on the wiki, whatever happened, including an
+        # interruption (Ctrl-C, SIGTERM) at any point after the login was sent.
+        # A failing logout must neither hide the answer nor replace an error.
+        if not login_failed:
+            try:
+                api.logout()
+                log("Logged out")
+            except (ApiError, KeyError, TypeError, AttributeError) as exc:
+                log(f"Warning: could not log out ({type(exc).__name__}); the "
+                    "session ends when the wiki expires it")
 
 
 def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:

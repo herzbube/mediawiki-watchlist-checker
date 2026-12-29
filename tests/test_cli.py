@@ -17,9 +17,11 @@
 """End-to-end tests: run the executable in a child process."""
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -141,6 +143,45 @@ class CliTest(WikiTestCase):
         self.assertIn("(me@example.org)", self.wiki.user_agents[-1])
         done = self.run_cli(*self.args(), "--user-agent", "bad\x1btext", "-q")
         self.assertEqual(done.returncode, 2)
+
+    def interrupted_run(self, signal_number):
+        """Start a bot-login run, stop it with a signal once it is logged in."""
+        self.wiki.private = True
+        self.wiki.delay = 0.2
+        environment = {k: v for k, v in os.environ.items() if not k.startswith("MWC_")}
+        environment.update(
+            MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD, MWC_ALLOW_PLAIN_HTTP="1"
+        )
+        process = subprocess.Popen(
+            [sys.executable, str(SCRIPT), *self.args(), "-q"],
+            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(process.kill)
+        # Wait until the program has the session cookie; before that it could
+        # not end the session, however hard it tried.
+        self.assertTrue(self.wiki.session_used.wait(30), "the program never logged in")
+        process.send_signal(signal_number)
+        _, stderr = process.communicate(timeout=30)
+        return process.returncode, stderr
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX signals")
+    def test_sigterm_and_sighup_end_the_session_and_exit_with_128_plus_n(self):
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signal=number.name):
+                self.wiki.session_open = False
+                self.wiki.session_used.clear()
+                code, stderr = self.interrupted_run(number)
+                self.assertEqual(code, 128 + number)
+                self.assertEqual(stderr, "")
+                self.assertFalse(self.wiki.session_open, "the session was left open")
+                logouts = [r for r in self.wiki.requests if r[2].get("action") == "logout"]
+                self.assertTrue(logouts)
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX signals")
+    def test_ctrl_c_ends_the_session_too(self):
+        code, _ = self.interrupted_run(signal.SIGINT)
+        self.assertEqual(code, 130)
+        self.assertFalse(self.wiki.session_open, "the session was left open")
 
     def test_version(self):
         from mediawiki_watchlist_checker import __version__

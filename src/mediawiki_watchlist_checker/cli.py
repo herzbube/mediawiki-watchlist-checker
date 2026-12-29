@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 from typing import Sequence
 
@@ -31,6 +32,9 @@ EXIT_NOT_FOUND = 0
 EXIT_FOUND = 1
 EXIT_ERROR = 2  # also used by argparse for usage errors
 EXIT_INTERRUPTED = 130
+# A process killed by signal N conventionally exits with 128 + N.
+_EXIT_SIGNAL_BASE = 128
+_TERMINATION_SIGNALS = ("SIGTERM", "SIGHUP")
 
 _PROG = "mediawiki-watchlist-checker"
 
@@ -41,6 +45,37 @@ class _Parser(argparse.ArgumentParser):
         # a secret.
         head, found, _ = message.partition("ignored explicit argument")
         super().error(head + "this option takes no value" if found else message)
+
+
+class _Terminated(BaseException):
+    """Raised by the signal handler. Not an Exception, so that no ``except
+    Exception`` swallows it, yet ``finally`` blocks (the logout) run."""
+
+    def __init__(self, signal_number: int):
+        super().__init__(signal_number)
+        self.signal_number = signal_number
+
+
+def _raise_terminated(signal_number, frame) -> None:
+    raise _Terminated(signal_number)
+
+
+def _catch_termination_signals() -> dict:
+    """Turn SIGTERM and SIGHUP into an exception; returns the old handlers.
+
+    Without this the process would end at once and leave the wiki session
+    (bot login) open until the wiki expires it.
+    """
+    previous = {}
+    for name in _TERMINATION_SIGNALS:
+        number = getattr(signal, name, None)
+        if number is None:
+            continue
+        try:
+            previous[number] = signal.signal(number, _raise_terminated)
+        except (ValueError, OSError):  # not in the main thread
+            pass
+    return previous
 
 
 def _discard_stdout() -> None:
@@ -161,6 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
+    previous_handlers = _catch_termination_signals()
     # Exit status 1 means "found", so no failure may ever end with it.
     try:
         return _run(argv)
@@ -168,9 +204,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         message = f"error: {exc}"
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
+    except _Terminated as terminated:
+        return _EXIT_SIGNAL_BASE + terminated.signal_number
     except Exception as exc:
         # Only the type: the text of an unforeseen error might hold a secret.
         message = f"unexpected error: {type(exc).__name__}"
+    finally:
+        for number, handler in previous_handlers.items():
+            signal.signal(number, handler)
     try:
         print(f"{_PROG}: {message}", file=sys.stderr)
     except OSError:

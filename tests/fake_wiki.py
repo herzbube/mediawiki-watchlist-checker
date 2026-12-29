@@ -18,6 +18,7 @@
 
 import json
 import os
+import sys
 import threading
 import time
 import unittest
@@ -71,6 +72,7 @@ class FakeWiki:
         self.endless = False  # a watchlist that never ends
         self.page_padding = ""  # put before the link in a wiki page
         self.session_open = False
+        self.session_used = threading.Event()  # a request carried the session cookie
         self.fail_logout = False
         self.requests = []  # (method, path, parameters)
         self.user_agents = []  # one per request
@@ -152,7 +154,14 @@ class FakeWiki:
                 cookie = SESSION if answer.pop("_login_ok", False) else None
                 self.send(200, json.dumps(answer), cookie=cookie)
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        class Server(ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                # A client that was stopped on purpose may leave early.
+                if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+                    return
+                super().handle_error(request, client_address)
+
+        self._server = Server(("127.0.0.1", 0), Handler)
         self._server.daemon_threads = True
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self._server.server_address[1]}"
@@ -166,6 +175,8 @@ class FakeWiki:
 
     def answer(self, params, headers=None):
         logged_in = self.session_open and SESSION in ((headers or {}).get("Cookie") or "")
+        if logged_in:
+            self.session_used.set()
         if params.get("action") == "login":
             return self.login(params)
         if params.get("action") == "logout":

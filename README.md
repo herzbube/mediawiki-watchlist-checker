@@ -16,6 +16,7 @@ cron jobs. The exit status indicates the result of the query.
 | `1` | The page **appears** on the watchlist. |
 | `2` | Error (bad parameters, network, rejected key, ...). An error message is printed on `stderr`. |
 | `130` | Interrupted with Ctrl-C. |
+| `143` | Terminated by `SIGTERM` (`129` for `SIGHUP`). |
 
 ## AI use
 
@@ -196,7 +197,8 @@ Notes on the output:
      log in. It receives a session cookie from the wiki and then uses that session
      cookie for all further requests that query the watchlist (see next step). When
      it finishes, `mediawiki-watchlist-checker` logs out, thus invalidating the session
-     cookie.
+     cookie. It also logs out when it is interrupted with Ctrl-C or terminated by the
+     signals `SIGTERM` or `SIGHUP` (but not by `SIGKILL`, which cannot be caught).
    - With a Watchlist token: `mediawiki-watchlist-checker` does not perform a login.
      Instead it sends the Watchlist token on every request that queries the watchlist
      (see next step). `mediawiki-watchlist-checker` also sends your user name on every
