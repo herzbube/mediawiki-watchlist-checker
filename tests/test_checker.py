@@ -361,6 +361,32 @@ class DiscoveryTest(WikiTestCase):
             self.check("/wiki/index.php/Main_Page")
         self.assertNotIn("/stolen", [r[1] for r in self.wiki.requests])
 
+    def test_hostile_json_gives_an_api_error(self):
+        nested = "[" * 200000
+        # In the answer to the probe...
+        self.wiki.probe_response = nested
+        with self.assertRaisesRegex(ApiError, "not a MediaWiki API answer"):
+            self.check("/wiki/index.php/Main_Page")
+        self.wiki.probe_response = None
+        # ...and in the answer to a request after the probe.
+        self.wiki.forced_response = (200, nested)
+        with self.assertRaisesRegex(ApiError, "did not answer with JSON"):
+            self.check("/wiki/index.php/Main_Page")
+
+    def test_hostile_structure_gives_an_api_error(self):
+        for answer in (
+            {"query": {"watchlist": [], "x": 1}, "continue": {"a": [[[]]]}},
+            {"query": {"watchlist": [None]}},
+            {"query": {"watchlist": []}, "warnings": [1, 2]},
+            {"query": {"watchlist": []}, "continue": "stop"},
+        ):
+            with self.subTest(answer=answer):
+                self.wiki.watchlist_response = answer
+                try:
+                    self.check("/wiki/index.php/Main_Page")
+                except ApiError:
+                    pass
+
     def test_cloudflare_challenge_is_explained(self):
         self.wiki.challenge = True
         with self.assertRaisesRegex(ApiError, "Cloudflare.*bot challenge"):

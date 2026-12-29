@@ -65,6 +65,7 @@ class FakeWiki:
         self.watchlist_response = None  # replaces the watchlist answer
         self.private = False  # reading requires a login
         self.challenge = False  # Cloudflare-style bot challenge for everything
+        self.probe_response = None  # raw body for GETs of api_path
         self.delay = 0.0  # seconds to wait before answering
         self.endless = False  # a watchlist that never ends
         self.page_padding = ""  # put before the link in a wiki page
@@ -114,6 +115,8 @@ class FakeWiki:
                     if wiki.redirect_api_to:
                         target = f"{wiki.redirect_api_to}?{url.query}"
                         return self.send(301, "", location=target)
+                    if wiki.probe_response is not None:
+                        return self.send(200, wiki.probe_response)
                     return self.send(200, json.dumps(wiki.answer(params, self.headers)))
                 if url.path.endswith("api.php"):
                     return self.send(404, "not here", "text/html")

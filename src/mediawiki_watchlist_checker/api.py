@@ -34,6 +34,8 @@ from .urls import WikiUrl, find_edit_uri, is_safe_endpoint
 USER_AGENT = "mediawiki-watchlist-checker/1.0"
 _COMMON = {"action": "query", "format": "json", "formatversion": "2"}
 _NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
+# Raised for hostile input, such as JSON nested thousands of levels deep.
+_HOSTILE_INPUT_ERRORS = (RecursionError, MemoryError)
 
 Log = Callable[[str], None]
 
@@ -125,7 +127,7 @@ class MediaWikiApi:
             except ApiError as exc:
                 failures.append(f"{shown}: {exc}")
                 continue
-            except (*_NETWORK_ERRORS, KeyError, TypeError) as exc:
+            except (*_NETWORK_ERRORS, *_HOSTILE_INPUT_ERRORS, KeyError, TypeError) as exc:
                 failures.append(f"{shown}: {_describe_exception(exc)}")
                 continue
 
@@ -192,7 +194,7 @@ class MediaWikiApi:
             raise ApiError(f"request failed: {_describe_exception(exc)}") from None
         try:
             data = json.loads(body)
-        except ValueError:
+        except (ValueError, *_HOSTILE_INPUT_ERRORS):
             raise ApiError("the API did not answer with JSON") from None
         if not isinstance(data, dict):
             raise ApiError("unexpected answer from the API")
@@ -213,7 +215,10 @@ class MediaWikiApi:
             if "continue" not in data:
                 return
             continuation = data["continue"]
-            marker = json.dumps(continuation, sort_keys=True)
+            try:
+                marker = json.dumps(continuation, sort_keys=True)
+            except (TypeError, ValueError, *_HOSTILE_INPUT_ERRORS):
+                raise ApiError("unexpected continuation data from the API") from None
             if marker in seen:
                 raise ApiError("the API repeated a continuation marker")
             seen.add(marker)
@@ -296,7 +301,7 @@ def _get(
 def _describe_exception(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.URLError):
         return str(exc.reason)
-    if isinstance(exc, (KeyError, TypeError, ValueError)):
+    if isinstance(exc, (KeyError, TypeError, ValueError, *_HOSTILE_INPUT_ERRORS)):
         return "not a MediaWiki API answer"
     return str(exc) or type(exc).__name__
 

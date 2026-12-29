@@ -76,7 +76,9 @@ def check_watchlist(
         return _check(settings, safe_log, timeout, Deadline(max_seconds))
     except ApiError as exc:
         raise ApiError(_redact(clean(exc, keep_newlines=True), secrets)) from None
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError, RecursionError, MemoryError):
+        # Whatever else the wiki's answer provokes, the caller gets the
+        # documented exception type.
         raise ApiError("unexpected structure in the API answer") from None
 
 
