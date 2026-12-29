@@ -112,7 +112,9 @@ Example:
     MWC_BOT_PASSWORD=0123456789abcdef
     MWC_TIMEFRAME_SECONDS=604800
 
-**Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`).
+**Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`). If the config file holds such values and other users can access it, `mediawiki-watchlist-checker` prints a warning on standard error (even with `--quiet`) and carries on. The check does not exist on Windows.
+
+Environment variables are an alternative, but note that other processes of the same user (and the administrator) can read the environment of a running process, and that child processes inherit it. A config file with restricted access is generally the safer place for secrets.
 
 <a id="usage-examples"></a>
 ## Usage examples

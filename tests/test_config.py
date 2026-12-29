@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,6 +101,25 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(load_settings({c.ALLOW_PLAIN_HTTP: "true"}, ENV).allow_plain_http)
         with self.assertRaisesRegex(ConfigError, "MWC_ALLOW_PLAIN_HTTP"):
             load_settings({}, {**ENV, c.ALLOW_PLAIN_HTTP: "maybe"})
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX permissions")
+    def test_warning_about_a_config_file_that_others_can_read(self):
+        secret = self.write(f"{c.BOT_USER}=File@bot\n{c.BOT_PASSWORD}=file-password\n")
+        harmless = self.write("MWC_PAGE=file page\n")
+        for mode, path, expected in (
+            (0o644, secret, True), (0o640, secret, True), (0o604, secret, True),
+            (0o600, secret, False), (0o400, secret, False),
+            (0o644, harmless, False),
+        ):
+            with self.subTest(mode=oct(mode), path=path == secret):
+                os.chmod(path, mode)
+                warnings = []
+                env = BASE if path == secret else ENV
+                load_settings({}, env, path, warnings.append)
+                self.assertEqual(len(warnings), 1 if expected else 0)
+                for text in warnings:
+                    self.assertNotIn("file-password", text)
+                    self.assertIn("chmod 600", text)
 
     def test_config_file_from_environment(self):
         path = self.write("MWC_PAGE=file page\n")

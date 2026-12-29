@@ -53,6 +53,14 @@ def _discard_stdout() -> None:
         pass
 
 
+def _warn(message: str) -> None:
+    """Security warnings go to stderr even with --quiet, like errors."""
+    try:
+        print(f"{_PROG}: warning: {message}", file=sys.stderr)
+    except OSError:
+        pass
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog=_PROG,
@@ -120,7 +128,7 @@ def _run(argv: Sequence[str] | None) -> int:
         config.QUIET: None if args.quiet is None else str(args.quiet),
         config.ALLOW_PLAIN_HTTP: None if args.allow_plain_http is None else "true",
     }
-    settings = config.load_settings(command_line, os.environ, args.config)
+    settings = config.load_settings(command_line, os.environ, args.config, _warn)
 
     quiet = settings.quiet
 

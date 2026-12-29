@@ -29,8 +29,10 @@ The secrets and the user names are never taken from the command line.
 
 from __future__ import annotations
 
+import os
+import stat
 from dataclasses import dataclass, field
-from typing import Mapping
+from typing import Callable, Mapping
 
 from .errors import ConfigError
 
@@ -135,20 +137,42 @@ def read_config_file(path: str) -> dict[str, str]:
     return values
 
 
+def _warn_if_readable_by_others(
+    path: str, file_values: Mapping[str, str], warn: Callable[[str], None]
+) -> None:
+    """Warn about a config file with secrets that other users can open."""
+    if os.name != "posix" or not any(key in file_values for key in SECRET_KEYS):
+        return
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return
+    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+        warn(
+            f"config file {path!r} holds secrets but can be accessed by other "
+            f"users (mode {stat.S_IMODE(mode):04o}); restrict it, e.g. with "
+            f"chmod 600"
+        )
+
+
 def load_settings(
     command_line: Mapping[str, str | None],
     environ: Mapping[str, str],
     config_path: str | None = None,
+    warn: Callable[[str], None] | None = None,
 ) -> Settings:
     """Build the effective settings.
 
     ``command_line`` is keyed by the environment variable names; ``None`` means
     "not given". Secrets and user names are never taken from it. ``config_path`` is the
     file named on the command line; without it MWC_CONFIG is consulted.
-    Empty values count as "not given".
+    Empty values count as "not given". ``warn`` is called with a message if
+    the config file holds secrets and other users can access it.
     """
     path = config_path or environ.get(CONFIG_FILE)
     file_values = read_config_file(path) if path else {}
+    if path and warn:
+        _warn_if_readable_by_others(path, file_values, warn)
 
     def lookup(key: str) -> str | None:
         sources = [environ, file_values]

@@ -19,6 +19,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -114,6 +115,25 @@ class CliTest(WikiTestCase):
         allowed = self.run_cli(*self.args(), "--allow-plain-http", MWC_ALLOW_PLAIN_HTTP="0")
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
         self.assertIn("Warning: plain http", allowed.stdout)
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX permissions")
+    def test_warning_about_a_readable_config_file_goes_to_stderr_even_when_quiet(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "mwc.conf"
+        path.write_text(
+            f"MWC_WIKI_URL={self.wiki.wiki_url()}\nMWC_WATCHLIST_TOKEN={TOKEN}\nMWC_USER={OWNER}\n",
+            encoding="utf-8",
+        )
+        args = ["-c", str(path), "-p", "Main_Page", "-t", "3600", "--quiet"]
+        path.chmod(0o644)
+        warned = self.run_cli(*args, token=None)
+        self.assertEqual(warned.returncode, 0, warned.stderr)
+        self.assertIn("chmod 600", warned.stderr)
+        self.assertNotIn(TOKEN, warned.stdout + warned.stderr)
+        path.chmod(0o600)
+        quiet = self.run_cli(*args, token=None)
+        self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, "", ""))
 
     def test_both_authentication_modes_are_an_error(self):
         done = self.run_cli(
