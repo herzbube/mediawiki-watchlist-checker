@@ -14,9 +14,10 @@ cron jobs. The exit status indicates the result of the query.
 |---|---|
 | `0` | The page does **not** appear on the watchlist. |
 | `1` | The page **appears** on the watchlist. |
-| `2` | Error (bad parameters, network, rejected key, ...). An error message is printed on `stderr`. |
+| `2` | Error (bad parameters, network, rejected credentials, ...). An error message is printed on `stderr`. |
+| `129` | Terminated by `SIGHUP`. |
 | `130` | Interrupted with Ctrl-C. |
-| `143` | Terminated by `SIGTERM` (`129` for `SIGHUP`). |
+| `143` | Terminated by `SIGTERM`. |
 
 ## AI use
 
@@ -203,7 +204,7 @@ Notes on the output:
      Instead it sends the Watchlist token on every request that queries the watchlist
      (see next step). `mediawiki-watchlist-checker` also sends your user name on every
      request, to identify the watchlist to query. `mediawiki-watchlist-checker` does
-     not perform a logout because there was no login, and there is no sessin cookie to
+     not perform a logout because there was no login, and there is no session cookie to
      invalidate.
 3. `mediawiki-watchlist-checker` reads the watchlist, newest first. Several requests may
    be necessary if the watchlist is long. `mediawiki-watchlist-checker` submits requests
