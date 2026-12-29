@@ -95,6 +95,30 @@ class CheckerTest(WikiTestCase):
         (_, _, params), = self.wiki.watchlist_requests()
         self.assertIn("external", params["wltype"].split("|"))
 
+    def test_wiki_text_cannot_inject_control_characters(self):
+        evil = "\x1b[2J\x1b]0;pwned\x07 line\nfake"
+        messages = []
+        for answer in (
+            {"error": {"code": "weird", "info": evil}},
+            {"error": {"code": evil, "info": "x"}},
+        ):
+            self.wiki.watchlist_response = answer
+            with self.assertRaises(ApiError) as caught:
+                check_watchlist(self.settings(), messages.append)
+            self.assertNotRegex(str(caught.exception), "[\x00-\x1f\x7f]")
+            self.assertIn("\\x1b[2J", str(caught.exception))
+
+    def test_wiki_text_in_warnings_and_results_is_cleaned(self):
+        evil = "\x1b[31mred"
+        self.wiki.watchlist_response = {
+            "warnings": {"watchlist\x1b": {"warnings": evil}},
+            "query": {"watchlist": [{"title": "Main Page", "timestamp": ago(hours=1) + "\x1b"}]},
+        }
+        messages = []
+        result = check_watchlist(self.settings(), messages.append)
+        self.assertNotRegex("\n".join(messages), "[\x00-\x09\x0b-\x1f\x7f]")
+        self.assertNotIn("\x1b", result.changed_at)
+
     def test_wrong_key(self):
         with self.assertRaisesRegex(ApiError, "bad_wltoken"):
             check_watchlist(self.settings(token="wrong"))

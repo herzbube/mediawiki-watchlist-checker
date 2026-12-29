@@ -207,6 +207,9 @@ though, sensitive information will be transmitted unencrypted.
 `mediawiki-watchlist-checker` honors the usual `http_proxy` / `https_proxy` environment
 variables.
 
+Text that the wiki sends, such as error messages, is shown with control characters
+escaped (for example `\x1b`), so that a hostile wiki cannot manipulate your terminal.
+
 ## Troubleshooting
 
 - `bad_wltoken`: copy the token again from *Manage tokens*.

@@ -27,6 +27,7 @@ from typing import Callable, Iterator, Mapping
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from .errors import ApiError
+from .text import clean
 from .urls import WikiUrl, find_edit_uri, is_safe_endpoint
 
 USER_AGENT = "mediawiki-watchlist-checker/1.0"
@@ -73,10 +74,11 @@ class MediaWikiApi:
         """
         failures: list[str] = []
         for candidate in _candidates(wiki, timeout, log):
+            shown = clean(candidate)
             if not is_safe_endpoint(wiki.url, candidate):
-                failures.append(f"{candidate}: not on the same host or less secure")
+                failures.append(f"{shown}: not on the same host or less secure")
                 continue
-            log(f"Probing API endpoint {candidate}")
+            log(f"Probing API endpoint {shown}")
             query = urlencode({**_COMMON, "meta": "siteinfo", "siprop": "general"})
             try:
                 body, final_url = _get(f"{candidate}?{query}", timeout)
@@ -89,17 +91,17 @@ class MediaWikiApi:
                 else:
                     siteinfo = data["query"]["general"]
             except ApiError as exc:
-                failures.append(f"{candidate}: {exc}")
+                failures.append(f"{shown}: {exc}")
                 continue
             except (*_NETWORK_ERRORS, KeyError, TypeError) as exc:
-                failures.append(f"{candidate}: {_describe_exception(exc)}")
+                failures.append(f"{shown}: {_describe_exception(exc)}")
                 continue
 
             parts = urlsplit(final_url)
             endpoint = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
             if not is_safe_endpoint(wiki.url, endpoint):
                 failures.append(
-                    f"{candidate}: redirects to {endpoint}, which is another host "
+                    f"{shown}: redirects to {clean(endpoint)}, which is another host "
                     "or less secure; use that wiki's URL if you trust it"
                 )
                 continue
@@ -125,7 +127,7 @@ class MediaWikiApi:
         if not isinstance(result, dict) or result.get("result") != "Success":
             reason = result.get("reason") if isinstance(result, dict) else None
             raise ApiError(
-                "login failed" + (f": {reason}" if isinstance(reason, str) else "")
+                "login failed" + (f": {clean(reason)}" if isinstance(reason, str) else "")
                 + " (check MWC_BOT_USER, which has the form User@botname, "
                 "and MWC_BOT_PASSWORD)"
             )
@@ -162,7 +164,7 @@ class MediaWikiApi:
             raise ApiError(_describe_error(data["error"]))
         for module, warning in (data.get("warnings") or {}).items():
             text = warning.get("warnings", warning) if isinstance(warning, dict) else warning
-            self._log(f"API warning ({module}): {text}")
+            self._log(f"API warning ({clean(module)}): {clean(text)}")
         return data
 
     def query_all(self, params: Mapping[str, str]) -> Iterator[dict]:
@@ -258,7 +260,8 @@ def _describe_error(error) -> str:
         "bad_wlowner": "the wiki does not know this user",
         READ_DENIED: READ_DENIED_MESSAGE,
     }
-    return f"{hints.get(code, error.get('info', 'API error'))} (code: {code})"
+    info = clean(error.get("info", "API error"))
+    return f"{hints.get(code, info)} (code: {clean(code)})"
 
 
 def _error_code(error) -> str:

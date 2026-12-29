@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from .api import READ_DENIED, READ_DENIED_MESSAGE, Log, MediaWikiApi
 from .config import Settings
 from .errors import ApiError, ConfigError
+from .text import clean
 from .urls import parse_wiki_url
 
 _TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -66,12 +67,13 @@ def check_watchlist(
     secrets = _secrets(settings)
 
     def safe_log(message: str) -> None:
-        log(_redact(message, secrets))
+        # Whatever the wiki sent must not be able to steer the terminal.
+        log(_redact(clean(message), secrets))
 
     try:
         return _check(settings, safe_log, timeout)
     except ApiError as exc:
-        raise ApiError(_redact(str(exc), secrets)) from None
+        raise ApiError(_redact(clean(exc, keep_newlines=True), secrets)) from None
     except (KeyError, TypeError, AttributeError):
         raise ApiError("unexpected structure in the API answer") from None
 
@@ -107,10 +109,10 @@ def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
         api.fetch_siteinfo()
     log(
         f"Using {api.endpoint} "
-        f"({api.siteinfo.get('generator', 'unknown MediaWiki version')})"
+        f"({clean(api.siteinfo.get('generator', 'unknown MediaWiki version'))})"
     )
 
-    page = _canonical_title(api, settings.page)["title"]
+    page = clean(_canonical_title(api, settings.page)["title"])
     log(f"Page: {page}")
 
     # Use the wiki's clock, so that a wrong local clock does no harm.
@@ -147,8 +149,9 @@ def _search(api: MediaWikiApi, settings: Settings, log: Log) -> CheckResult:
         for entry in entries:
             examined += 1
             if entry.get("title") == page:
-                log(f"Found: {page} changed at {entry.get('timestamp')}")
-                return CheckResult(True, page, since, entry.get("timestamp"))
+                changed_at = clean(entry.get("timestamp"))
+                log(f"Found: {page} changed at {changed_at}")
+                return CheckResult(True, page, since, changed_at)
         log(f"Examined {examined} watchlist entries so far")
 
     log(f"Not found: {page} is not on the watchlist within the time frame")
