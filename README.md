@@ -112,9 +112,7 @@ Example:
     MWC_BOT_PASSWORD=0123456789abcdef
     MWC_TIMEFRAME_SECONDS=604800
 
-**Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`). If the config file holds such values and other users can access it, `mediawiki-watchlist-checker` prints a warning on standard error (even with `--quiet`) and carries on. The check does not exist on Windows.
-
-Environment variables are an alternative, but note that other processes of the same user (and the administrator) can read the environment of a running process, and that child processes inherit it. A config file with restricted access is generally the safer place for secrets.
+**Important:** If you place sensitive authentication parameter values into the config file, make sure to protect the file so only you can read it (e.g. `chmod 600`). If the config file holds such values and other users can access it, `mediawiki-watchlist-checker` prints a warning on `stderr` (even with `--quiet`) and carries on. The check does not exist on Windows.
 
 <a id="usage-examples"></a>
 ## Usage examples
@@ -205,13 +203,12 @@ user name, only in the body of POST requests, i.e. never in a URL, so that these
 `mediawiki-watchlist-checker` never follows a redirect of a request that carries
 credentials. The anonymous requests that look for `api.php` follow redirects only
 within the wiki's host (except for the leading `www.`), and never to a less secure
-address (HTTPS to HTTP) or to another protocol such as `ftp://`. Nothing is ever sent
+address (HTTPS to HTTP) or to another protocol such as FTP. Nothing is ever sent
 to another host.
 
-`mediawiki-watchlist-checker` also refuses to send credentials (the Watchlist token, or
-the bot credentials) to an `http://` API address, because they would travel
-unencrypted. Use an `https://` wiki URL. If you really must use plain HTTP (for example
-for a wiki in a trusted test network), opt in with `--allow-plain-http` or
+`mediawiki-watchlist-checker` refuses to transmit bot credentials, or the Watchlist
+token and your user name, via HTTP, because they would travel unencrypted. Use an
+HTTPS wiki URL. If you really must use plain HTTP, opt in with `--allow-plain-http` or
 `MWC_ALLOW_PLAIN_HTTP=true`. `mediawiki-watchlist-checker` then warns about it on every
 run. A wiki URL that starts with `http://` but whose API address turns out to be
 `https://` (the wiki upgrades the connection) needs no opt-in.
@@ -219,14 +216,16 @@ run. A wiki URL that starts with `http://` but whose API address turns out to be
 `mediawiki-watchlist-checker` honors the usual `http_proxy` / `https_proxy` environment
 variables.
 
-`mediawiki-watchlist-checker` limits what a misbehaving wiki can make it do: an answer
-may not be larger than 16 MiB (a wiki page is only read up to 1 MiB), a watchlist may
-not span more than 1000 result batches, and a run may not take longer than 5 minutes
-altogether, besides the 30 seconds that each wait for the wiki may take. When the
-time is used up, `mediawiki-watchlist-checker` still logs out.
+`mediawiki-watchlist-checker` limits what a misbehaving wiki can make it do: responses
+to API requests may not be larger than 16 MiB; the HTML of a wiki page is only read up
+to 1 MiB; a watchlist may not span more than 1000 result batches; a run may not take
+longer than 5 minutes altogether; network operations may take at most 30 seconds. When
+any of these limits is hit, or any other error occurs, `mediawiki-watchlist-checker`
+still logs out.
 
-Text that the wiki sends, such as error messages, is shown with control characters
-escaped (for example `\x1b`), so that a hostile wiki cannot manipulate your terminal.
+`mediawiki-watchlist-checker` shows text that the wiki sends, such as error messages,
+with control characters escaped (for example `\x1b`), so that a hostile wiki cannot
+manipulate your terminal.
 
 ## Troubleshooting
 
@@ -264,7 +263,7 @@ result = check_watchlist(Settings(
 print(result.found, result.changed_at)
 ```
 
-#### Security notes for library users
+### Security notes for library users
 
 * **`wiki_url` must come from a trusted source.** `check_watchlist` contacts the
   host named in the URL, whatever it is, including addresses of your internal
@@ -277,11 +276,11 @@ print(result.found, result.changed_at)
   (`ConfigError`, `ApiError`) when the answer cannot be determined. Never treat an
   exception as "not found". The messages are free of secrets and of control
   characters.
-* **Limits:** each wait for the wiki is limited by `timeout` (default 30 seconds), the
+* **Limits:** each network operation is limited by `timeout` (default 30 seconds), the
   whole check by `max_seconds` (default 300). Answers and result batches are
   capped as well (see "How it works").
-* **Plain http:** `Settings(allow_plain_http=True)` is the opt-in for `http://`
-  APIs, and is dangerous. Without it, credentials are never sent over `http://`.
+* **Plain http:** `Settings(allow_plain_http=True)` is the opt-in for plain, unencrypted
+  HTTP connections. Without it, credentials are never sent over HTTP.
 * **Secrets in memory:** `Settings` keeps the token and the password as ordinary
   strings. `repr()` hides them, but `dataclasses.asdict()`, `vars()`, `pickle` and
   the like do not. Error tracking tools that record local variables (such as

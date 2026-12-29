@@ -62,7 +62,7 @@ def check_watchlist(
 ) -> CheckResult:
     """Does ``settings.page`` show up on the user's watchlist in the time frame?
 
-    ``timeout`` limits each wait for the wiki, ``max_seconds`` the whole check.
+    ``timeout`` limits each network operation, ``max_seconds`` the whole check.
     Raises a WatchlistCheckerError if the answer cannot be determined.
 
     ``settings.wiki_url`` must be trusted: the host it names is contacted
