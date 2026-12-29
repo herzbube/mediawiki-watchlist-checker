@@ -276,18 +276,46 @@ class LimitsTest(WikiTestCase):
         with self.assertRaisesRegex(ApiError, "time limit of 0.5 seconds"):
             check_watchlist(self.settings(), max_seconds=0.5)
 
-    def test_logout_still_happens_after_the_time_limit(self):
+    def bot_settings(self):
         self.wiki.private = True
-        self.wiki.delay = 0.15
-        settings = make_settings(
+        return make_settings(
             self.wiki.wiki_url(), "Main_Page", 60,
             bot_user=BOT_USER, bot_password=BOT_PASSWORD,
         )
-        with self.assertRaisesRegex(ApiError, "time limit"):
-            check_watchlist(settings, max_seconds=0.7)
-        self.assertTrue([r for r in self.wiki.requests if r[2].get("action") == "login"])
-        self.assertTrue([r for r in self.wiki.requests if r[2].get("action") == "logout"])
+
+    def assert_logged_in_then_out(self):
+        actions = [r[2].get("action") for r in self.wiki.requests if r[0] == "POST"]
+        self.assertIn("login", actions)
+        self.assertEqual(actions.count("logout"), 1)
+        self.assertEqual(actions[-1], "logout")  # after everything else
         self.assertFalse(self.wiki.session_open)
+
+    def test_logout_still_happens_after_the_time_limit(self):
+        self.wiki.delay = 0.15
+        with self.assertRaisesRegex(ApiError, "time limit"):
+            check_watchlist(self.bot_settings(), max_seconds=0.7)
+        self.assert_logged_in_then_out()
+
+    def test_logout_still_happens_after_the_size_limit(self):
+        self.wiki.watchlist_response = {
+            "query": {"watchlist": [{"title": "x" * 5000, "timestamp": ago()}]}
+        }
+        settings = self.bot_settings()
+        with mock.patch.object(api_module, "MAX_API_RESPONSE_BYTES", 1000):
+            with self.assertRaisesRegex(ApiError, "larger than 1000 bytes"):
+                check_watchlist(settings)
+        # The watchlist request was made, and it is what failed.
+        self.assertEqual(len(self.wiki.watchlist_requests()), 1)
+        self.assert_logged_in_then_out()
+
+    def test_logout_still_happens_after_the_batch_limit(self):
+        self.wiki.endless = True
+        settings = self.bot_settings()
+        with mock.patch.object(api_module, "MAX_BATCHES", 5):
+            with self.assertRaisesRegex(ApiError, "more than 5 batches"):
+                check_watchlist(settings)
+        self.assertEqual(len(self.wiki.watchlist_requests()), 5)
+        self.assert_logged_in_then_out()
 
 
 class PlainHttpTest(WikiTestCase):
