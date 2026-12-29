@@ -264,6 +264,33 @@ result = check_watchlist(Settings(
 print(result.found, result.changed_at)
 ```
 
+#### Security notes for library users
+
+* **`wiki_url` must come from a trusted source.** `check_watchlist` contacts the
+  host named in the URL, whatever it is, including addresses of your internal
+  network, and some error messages reveal what answered. Redirects away from that
+  host are refused, but the first request is not restricted. If the URL could come
+  from an untrusted party (for example from users of your web service), validate it
+  yourself first, for example against a list of allowed wikis. The library does not
+  do that because it cannot know what is allowed.
+* **Errors:** `check_watchlist` raises only subclasses of `WatchlistCheckerError`
+  (`ConfigError`, `ApiError`) when the answer cannot be determined. Never treat an
+  exception as "not found". The messages are free of secrets and of control
+  characters.
+* **Limits:** each wait for the wiki is limited by `timeout` (default 30 seconds), the
+  whole check by `max_seconds` (default 300). Answers and result batches are
+  capped as well (see "How it works").
+* **Plain http:** `Settings(allow_plain_http=True)` is the opt-in for `http://`
+  APIs, and is dangerous. Without it, credentials are never sent over `http://`.
+* **Secrets in memory:** `Settings` keeps the token and the password as ordinary
+  strings. `repr()` hides them, but `dataclasses.asdict()`, `vars()`, `pickle` and
+  the like do not. Error tracking tools that record local variables (such as
+  Sentry's) can capture them too. Do not serialize or log `Settings` objects.
+* **`log` callback:** it only receives messages with secrets masked and control
+  characters escaped.
+* Each call uses its own HTTP session, so calls do not share cookies or state, and
+  can run concurrently.
+
 ### Testing
 
 The test code lives in `tests/`.

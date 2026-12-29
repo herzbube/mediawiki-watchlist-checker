@@ -66,6 +66,9 @@ class Settings:
     """What to check, and how to authenticate.
 
     Give either ``watchlist_token`` and ``user``, or ``bot_user`` and ``bot_password``.
+
+    The secrets are plain strings: ``repr()`` hides them, but ``asdict()``,
+    ``vars()`` or pickling do not. Do not serialize or log this object.
     """
 
     wiki_url: str

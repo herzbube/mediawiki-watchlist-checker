@@ -64,6 +64,10 @@ def check_watchlist(
 
     ``timeout`` limits each wait for the wiki, ``max_seconds`` the whole check.
     Raises a WatchlistCheckerError if the answer cannot be determined.
+
+    ``settings.wiki_url`` must be trusted: the host it names is contacted
+    whatever it is, internal addresses included. Validate a URL that comes
+    from an untrusted party before passing it on.
     """
 
     secrets = _secrets(settings)
