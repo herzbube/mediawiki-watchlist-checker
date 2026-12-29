@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mediawiki-watchlist-checker"
 version = "1.0.0"
-description = "Check whether a wiki page appears on a MediaWiki user's watchlist"
+description = "Checks whether a given wiki page appears on a MediaWiki user's watchlist within a given time frame."
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []

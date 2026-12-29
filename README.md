@@ -1,6 +1,6 @@
 # mediawiki-watchlist-checker
 
-Checks whether a given wiki page appears on your MediaWiki watchlist within a given
+Checks whether a given wiki page appears on a MediaWiki user's watchlist within a given
 time frame. For example: "has `Main_Page` been changed in the last 7 days?".
 
 `mediawiki-watchlist-checker` is mainly intended to be used as a CLI tool (see the
