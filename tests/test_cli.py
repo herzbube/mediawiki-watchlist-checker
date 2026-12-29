@@ -32,6 +32,8 @@ class CliTest(WikiTestCase):
         environment = {k: v for k, v in os.environ.items() if not k.startswith("MWC_")}
         if token:
             environment.update(MWC_WATCHLIST_TOKEN=token, MWC_USER=OWNER)
+        # The fake wiki speaks plain http.
+        environment.update(MWC_ALLOW_PLAIN_HTTP="1")
         environment.update(**env)
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
@@ -78,7 +80,8 @@ class CliTest(WikiTestCase):
         try:
             done = subprocess.run(
                 [sys.executable, str(SCRIPT), *self.args()],
-                env={**environment, "MWC_WATCHLIST_TOKEN": TOKEN, "MWC_USER": OWNER},
+                env={**environment, "MWC_WATCHLIST_TOKEN": TOKEN, "MWC_USER": OWNER,
+                     "MWC_ALLOW_PLAIN_HTTP": "1"},
                 stdout=write_end, stderr=subprocess.PIPE, text=True, timeout=60,
             )
         finally:
@@ -101,6 +104,16 @@ class CliTest(WikiTestCase):
         output = done.stdout + done.stderr
         self.assertNotIn(BOT_PASSWORD, output)
         self.assertNotIn(BOT_USER, output)
+
+    def test_plain_http_needs_an_opt_in(self):
+        refused = self.run_cli(*self.args(), MWC_ALLOW_PLAIN_HTTP="0")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("plain http", refused.stderr)
+        self.assertNotIn(TOKEN, refused.stdout + refused.stderr)
+        # The command line flag opts in as well.
+        allowed = self.run_cli(*self.args(), "--allow-plain-http", MWC_ALLOW_PLAIN_HTTP="0")
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        self.assertIn("Warning: plain http", allowed.stdout)
 
     def test_both_authentication_modes_are_an_error(self):
         done = self.run_cli(

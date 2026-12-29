@@ -92,6 +92,15 @@ class ConfigTest(unittest.TestCase):
         settings = load_settings({}, BASE, path)
         self.assertEqual(settings.bot_user, "File@bot")
 
+    def test_plain_http_is_refused_by_default_and_can_be_allowed(self):
+        self.assertFalse(load_settings({}, ENV).allow_plain_http)
+        for value, expected in (("true", True), ("0", False), ("yes", True)):
+            env = {**ENV, c.ALLOW_PLAIN_HTTP: value}
+            self.assertEqual(load_settings({}, env).allow_plain_http, expected)
+        self.assertTrue(load_settings({c.ALLOW_PLAIN_HTTP: "true"}, ENV).allow_plain_http)
+        with self.assertRaisesRegex(ConfigError, "MWC_ALLOW_PLAIN_HTTP"):
+            load_settings({}, {**ENV, c.ALLOW_PLAIN_HTTP: "maybe"})
+
     def test_config_file_from_environment(self):
         path = self.write("MWC_PAGE=file page\n")
         self.assertEqual(load_settings({}, {**ENV, c.CONFIG_FILE: path}).page, "env-page")

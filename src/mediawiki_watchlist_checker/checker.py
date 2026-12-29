@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from .api import READ_DENIED, READ_DENIED_MESSAGE, Log, MediaWikiApi
-from .config import Settings
+from .config import ALLOW_PLAIN_HTTP, Settings
 from .errors import ApiError, ConfigError
 from .text import clean
 from .urls import parse_wiki_url
@@ -80,10 +80,17 @@ def check_watchlist(
 
 def _check(settings: Settings, log: Log, timeout: float) -> CheckResult:
     wiki = parse_wiki_url(settings.wiki_url)
-    if wiki.url.lower().startswith("http://"):
-        log("Warning: plain http, credentials may be sent unencrypted")
 
     api = MediaWikiApi.discover(wiki, timeout, log)
+    if api.endpoint.lower().startswith("http://"):
+        # Everything so far was anonymous. Credentials are only sent from here.
+        if not settings.allow_plain_http:
+            raise ConfigError(
+                f"{api.endpoint} uses plain http, which would send your "
+                "credentials unencrypted; use an https:// wiki URL, or set "
+                f"{ALLOW_PLAIN_HTTP} (--allow-plain-http) if you accept the risk"
+            )
+        log("Warning: plain http, credentials are sent unencrypted")
     if not settings.uses_bot_login:
         if api.siteinfo is None:
             raise ApiError(f"{READ_DENIED_MESSAGE} (code: {READ_DENIED})")

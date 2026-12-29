@@ -73,6 +73,7 @@ The values are masked in diagnostics output.
 | (not available) | `MWC_BOT_USER` | Bot user name `User@botname` (authentication method 2) |
 | (not available) | `MWC_BOT_PASSWORD` | Bot password (authentication method 2) |
 | `-q`, `--quiet` / `--no-quiet` | `MWC_QUIET` | Print no diagnostics (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`) |
+| `--allow-plain-http` | `MWC_ALLOW_PLAIN_HTTP` | Send credentials even over unencrypted `http://` (same value syntax as `MWC_QUIET`; default: refuse) |
 | `-c`, `--config FILE` | `MWC_CONFIG` (environment only) | Config file to read |
 
 The wiki URL, the page and the time frame are required, plus the credentials
@@ -200,9 +201,15 @@ Notes on the output:
 user name, only in the body of POST requests, i.e. never in a URL, so that these sensitive pieces of information stay out of web server logs.
 
 `mediawiki-watchlist-checker` refuses redirects, changes to the host name (except the
-leading `www.`), and downgrades from HTTPS to HTTP. If the initial wiki URL used HTTP,
-though, sensitive information will be transmitted unencrypted.
-`mediawiki-watchlist-checker` warns about that.
+leading `www.`), and downgrades from HTTPS to HTTP.
+
+`mediawiki-watchlist-checker` also refuses to send credentials (the Watchlist token, or
+the bot credentials) to an `http://` API address, because they would travel
+unencrypted. Use an `https://` wiki URL. If you really must use plain HTTP (for example
+for a wiki in a trusted test network), opt in with `--allow-plain-http` or
+`MWC_ALLOW_PLAIN_HTTP=true`. `mediawiki-watchlist-checker` then warns about it on every
+run. A wiki URL that starts with `http://` but whose API address turns out to be
+`https://` (the wiki upgrades the connection) needs no opt-in.
 
 `mediawiki-watchlist-checker` honors the usual `http_proxy` / `https_proxy` environment
 variables.

@@ -90,6 +90,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"print no diagnostics ({config.QUIET})",
     )
     parser.add_argument(
+        "--allow-plain-http", action="store_true", default=None,
+        help="send credentials even over unencrypted http, which is dangerous "
+        f"({config.ALLOW_PLAIN_HTTP})",
+    )
+    parser.add_argument(
         "--no-quiet", dest="quiet", action="store_false",
         help="print diagnostics even if the config file or environment say quiet",
     )
@@ -113,6 +118,7 @@ def _run(argv: Sequence[str] | None) -> int:
         config.PAGE: args.page,
         config.TIMEFRAME: args.timeframe,
         config.QUIET: None if args.quiet is None else str(args.quiet),
+        config.ALLOW_PLAIN_HTTP: None if args.allow_plain_http is None else "true",
     }
     settings = config.load_settings(command_line, os.environ, args.config)
 

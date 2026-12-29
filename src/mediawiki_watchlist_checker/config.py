@@ -42,9 +42,13 @@ USER = "MWC_USER"
 BOT_USER = "MWC_BOT_USER"
 BOT_PASSWORD = "MWC_BOT_PASSWORD"
 QUIET = "MWC_QUIET"
+ALLOW_PLAIN_HTTP = "MWC_ALLOW_PLAIN_HTTP"
 CONFIG_FILE = "MWC_CONFIG"
 
-KEYS = (WIKI_URL, PAGE, TIMEFRAME, WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD, QUIET)
+KEYS = (
+    WIKI_URL, PAGE, TIMEFRAME, WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD,
+    QUIET, ALLOW_PLAIN_HTTP,
+)
 # Never accepted from the command line.
 SECRET_KEYS = (WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD)
 
@@ -70,6 +74,8 @@ class Settings:
     bot_user: str | None = field(default=None, repr=False)
     bot_password: str | None = field(default=None, repr=False)
     quiet: bool = False
+    # Credentials are refused over plain http unless this is set.
+    allow_plain_http: bool = False
 
     def __post_init__(self) -> None:
         user = (self.user or "").strip()
@@ -167,7 +173,8 @@ def load_settings(
         user=values[USER],
         bot_user=values[BOT_USER],
         bot_password=values[BOT_PASSWORD],
-        quiet=_parse_bool(values[QUIET]),
+        quiet=_parse_bool(values[QUIET], QUIET),
+        allow_plain_http=_parse_bool(values[ALLOW_PLAIN_HTTP], ALLOW_PLAIN_HTTP),
     )
 
 
@@ -184,9 +191,9 @@ def _parse_timeframe(text: str) -> int:
     return seconds
 
 
-def _parse_bool(text: str | None) -> bool:
+def _parse_bool(text: str | None, key: str) -> bool:
     if text is None or text.lower() in _FALSE:
         return False
     if text.lower() in _TRUE:
         return True
-    raise ConfigError(f"{QUIET} must be one of true/false, yes/no, on/off, 1/0")
+    raise ConfigError(f"{key} must be one of true/false, yes/no, on/off, 1/0")

@@ -23,9 +23,14 @@ from mediawiki_watchlist_checker import (
 from .fake_wiki import BOT_PASSWORD, BOT_USER, OWNER, TOKEN, WikiTestCase, ago
 
 
+def make_settings(*args, **kwargs):
+    """The fake wiki speaks plain http."""
+    return Settings(*args, allow_plain_http=True, **kwargs)
+
+
 class CheckerTest(WikiTestCase):
     def settings(self, page="Main_Page", seconds=7 * 86400, url=None, token=TOKEN, user=OWNER):
-        return Settings(url or self.wiki.wiki_url(), page, seconds, token, user)
+        return make_settings(url or self.wiki.wiki_url(), page, seconds, token, user)
 
 
     def test_page_changed_inside_time_frame(self):
@@ -138,7 +143,7 @@ class CheckerTest(WikiTestCase):
 
 class BotLoginTest(WikiTestCase):
     def settings(self, password=BOT_PASSWORD):
-        return Settings(
+        return make_settings(
             self.wiki.wiki_url(), "Main_Page", 7 * 86400,
             bot_user=BOT_USER, bot_password=password,
         )
@@ -158,7 +163,7 @@ class BotLoginTest(WikiTestCase):
     def test_private_wiki_without_login(self):
         self.wiki.private = True
         with self.assertRaisesRegex(ApiError, "MWC_BOT_USER.*readapidenied"):
-            check_watchlist(Settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
+            check_watchlist(make_settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
         self.assertFalse([r for r in self.wiki.requests if r[2].get("action") == "login"])
 
     def test_wrong_password(self):
@@ -179,7 +184,7 @@ class BotLoginTest(WikiTestCase):
 
     def test_session_is_closed_after_an_error(self):
         self.wiki.private = True
-        settings = Settings(
+        settings = make_settings(
             self.wiki.wiki_url(), "A|B", 60, bot_user=BOT_USER, bot_password=BOT_PASSWORD
         )
         with self.assertRaises(ConfigError):
@@ -195,7 +200,7 @@ class BotLoginTest(WikiTestCase):
         self.assertTrue(any("could not log out" in m for m in messages))
 
     def test_no_logout_without_login(self):
-        check_watchlist(Settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
+        check_watchlist(make_settings(self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER))
         self.assertFalse(self.logouts())
 
     def test_failed_login_needs_no_logout(self):
@@ -221,7 +226,7 @@ class BotLoginTest(WikiTestCase):
         self.wiki.api_path = "/nowhere/api.php"
         other = self.wiki.base.replace("127.0.0.1", "localhost")
         self.wiki.edit_uri = f"{other}/nowhere/api.php?action=rsd"
-        settings = Settings(
+        settings = make_settings(
             self.wiki.wiki_url("/wiki/Main_Page"), "Main_Page", 60,
             bot_user=BOT_USER, bot_password=BOT_PASSWORD,
         )
@@ -230,9 +235,34 @@ class BotLoginTest(WikiTestCase):
         self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
 
 
+class PlainHttpTest(WikiTestCase):
+    """The fake wiki speaks plain http, so credentials must be refused."""
+
+    def refused(self, **credentials):
+        settings = Settings(self.wiki.wiki_url(), "Main_Page", 60, **credentials)
+        with self.assertRaisesRegex(ConfigError, "plain http.*MWC_ALLOW_PLAIN_HTTP"):
+            check_watchlist(settings)
+        # Only the anonymous probe went out; no credentials were sent.
+        self.assertFalse([r for r in self.wiki.requests if r[0] == "POST"])
+
+    def test_token_is_refused(self):
+        self.refused(watchlist_token=TOKEN, user=OWNER)
+
+    def test_bot_credentials_are_refused(self):
+        self.refused(bot_user=BOT_USER, bot_password=BOT_PASSWORD)
+
+    def test_opt_in_works_and_warns(self):
+        messages = []
+        settings = Settings(
+            self.wiki.wiki_url(), "Main_Page", 60, TOKEN, OWNER, allow_plain_http=True
+        )
+        check_watchlist(settings, messages.append)
+        self.assertIn("Warning: plain http, credentials are sent unencrypted", messages)
+
+
 class DiscoveryTest(WikiTestCase):
     def check(self, path):
-        settings = Settings(self.wiki.wiki_url(path), "Main_Page", 60, TOKEN, OWNER)
+        settings = make_settings(self.wiki.wiki_url(path), "Main_Page", 60, TOKEN, OWNER)
         return check_watchlist(settings)
 
     def test_query_string_scheme_at_root(self):
