@@ -142,6 +142,12 @@ class CliTest(WikiTestCase):
         done = self.run_cli(*self.args(), "--user-agent", "bad\x1btext", "-q")
         self.assertEqual(done.returncode, 2)
 
+    def test_version(self):
+        from mediawiki_watchlist_checker import __version__
+        done = self.run_cli("--version", token=None)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.strip(), f"mediawiki-watchlist-checker {__version__}")
+
     def test_both_authentication_modes_are_an_error(self):
         done = self.run_cli(
             *self.args(), MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD

@@ -76,6 +76,7 @@ The values are masked in diagnostics output.
 | `--allow-plain-http` | `MWC_ALLOW_PLAIN_HTTP` | Send credentials even over unencrypted `http://` (same value syntax as `MWC_QUIET`; default: refuse) |
 | `--user-agent TEXT` | `MWC_USER_AGENT` | Contact details to append to the `User-Agent` header, e.g. `https://example.org, me@example.org` (at most 200 characters, no control characters) |
 | `-c`, `--config FILE` | `MWC_CONFIG` (environment only) | Config file to read |
+| `--version` | (not available) | Print the version and exit |
 
 The wiki URL, the page and the time frame are required, plus the credentials
 of one of the two methods. Precedence, highest first:

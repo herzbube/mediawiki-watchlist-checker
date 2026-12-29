@@ -23,7 +23,7 @@ import os
 import sys
 from typing import Sequence
 
-from . import config
+from . import __version__, config
 from .checker import check_watchlist
 from .errors import WatchlistCheckerError
 
@@ -76,6 +76,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "environment, config file. Exit status: 0 page not on the "
             "watchlist, 1 page on the watchlist, 2 error."
         ),
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}",
+        help="print the version and exit",
     )
     parser.add_argument(
         "-w", "--wiki-url", metavar="URL",
