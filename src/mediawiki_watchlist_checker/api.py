@@ -27,12 +27,11 @@ import urllib.request
 from typing import Callable, Iterator, Mapping
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from ._version import __version__
 from .errors import ApiError
 from .text import clean
 from .urls import WikiUrl, find_edit_uri, is_safe_endpoint
+from .useragent import USER_AGENT
 
-USER_AGENT = f"mediawiki-watchlist-checker/{__version__}"
 _COMMON = {"action": "query", "format": "json", "formatversion": "2"}
 _NETWORK_ERRORS = (OSError, http.client.HTTPException, ValueError)
 # Raised for hostile input, such as JSON nested thousands of levels deep.
@@ -97,7 +96,7 @@ class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
 class MediaWikiApi:
     def __init__(
         self, endpoint: str, siteinfo: dict | None, timeout: float, log: Log,
-        deadline: Deadline | None = None,
+        deadline: Deadline | None = None, user_agent: str = USER_AGENT,
     ):
         self.endpoint = endpoint
         # None if the wiki refused to tell before logging in.
@@ -105,6 +104,7 @@ class MediaWikiApi:
         self._timeout = timeout
         self._log = log
         self._deadline = deadline or Deadline(DEFAULT_MAX_SECONDS)
+        self._user_agent = user_agent
         # Requests carrying secrets must not be redirected elsewhere. The
         # cookies of a login stay in this object.
         self._opener = urllib.request.build_opener(
@@ -114,7 +114,7 @@ class MediaWikiApi:
     @classmethod
     def discover(
         cls, wiki: WikiUrl, timeout: float, log: Log,
-        deadline: Deadline | None = None,
+        deadline: Deadline | None = None, user_agent: str = USER_AGENT,
     ) -> "MediaWikiApi":
         """Find api.php. No secrets are sent while doing so.
 
@@ -123,7 +123,7 @@ class MediaWikiApi:
         """
         deadline = deadline or Deadline(DEFAULT_MAX_SECONDS)
         failures: list[str] = []
-        for candidate in _candidates(wiki, timeout, log, deadline):
+        for candidate in _candidates(wiki, timeout, log, deadline, user_agent):
             deadline.check()
             shown = clean(candidate)
             if not is_safe_endpoint(wiki.url, candidate):
@@ -132,7 +132,9 @@ class MediaWikiApi:
             log(f"Probing API endpoint {shown}")
             query = urlencode({**_COMMON, "meta": "siteinfo", "siprop": "general"})
             try:
-                body, final_url = _get(f"{candidate}?{query}", timeout, deadline, wiki.url)
+                body, final_url = _get(
+                    f"{candidate}?{query}", timeout, deadline, wiki.url, user_agent
+                )
                 data = json.loads(body)
                 error = data.get("error") if isinstance(data, dict) else None
                 if error and _error_code(error) == READ_DENIED:
@@ -156,7 +158,7 @@ class MediaWikiApi:
                     "or less secure; use that wiki's URL if you trust it"
                 )
                 continue
-            return cls(endpoint, siteinfo, timeout, log, deadline)
+            return cls(endpoint, siteinfo, timeout, log, deadline, user_agent)
 
         raise ApiError(
             "no usable MediaWiki API found:\n  " + "\n  ".join(failures)
@@ -195,7 +197,7 @@ class MediaWikiApi:
         request = urllib.request.Request(
             self.endpoint,
             data=urlencode({**_COMMON, **params}).encode("utf-8"),
-            headers={"User-Agent": USER_AGENT},
+            headers={"User-Agent": self._user_agent},
         )
         try:
             timeout = self._deadline.timeout(self._timeout)
@@ -243,7 +245,7 @@ class MediaWikiApi:
 
 
 def _candidates(
-    wiki: WikiUrl, timeout: float, log: Log, deadline: Deadline
+    wiki: WikiUrl, timeout: float, log: Log, deadline: Deadline, user_agent: str
 ) -> Iterator[str]:
     """Endpoints to try, best first. The page is only loaded when needed."""
     tried: set[str] = set()
@@ -255,7 +257,7 @@ def _candidates(
     log("Looking up the API location advertised by the wiki page")
     try:
         body, final_url = _get(
-            wiki.url, timeout, deadline, wiki.url, allow_http_error=True,
+            wiki.url, timeout, deadline, wiki.url, user_agent, allow_http_error=True,
             limit=MAX_PAGE_BYTES, truncate=True,
         )
         advertised = find_edit_uri(body.decode("utf-8", "replace"), final_url)
@@ -294,7 +296,7 @@ def _read_limited(
 
 
 def _get(
-    url: str, timeout: float, deadline: Deadline, origin: str,
+    url: str, timeout: float, deadline: Deadline, origin: str, user_agent: str,
     allow_http_error: bool = False, limit: int | None = None, truncate: bool = False,
 ):
     """GET without secrets. Returns (body, URL after redirects).
@@ -305,7 +307,7 @@ def _get(
     limit = MAX_API_RESPONSE_BYTES if limit is None else limit
     # Browsers show spaces and non-ASCII characters unencoded; encode them.
     url = quote(url.split("#", 1)[0], safe=":/?&=%@!$'()*+,;[]~-._")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     try:
         timeout = deadline.timeout(timeout)
         opener = urllib.request.build_opener(_SameHostRedirect(origin))

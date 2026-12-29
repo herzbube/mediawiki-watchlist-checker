@@ -121,6 +121,15 @@ class ConfigTest(unittest.TestCase):
                     self.assertNotIn("file-password", text)
                     self.assertIn("chmod 600", text)
 
+    def test_user_agent(self):
+        self.assertIsNone(load_settings({}, ENV).user_agent)
+        self.assertEqual(load_settings({c.USER_AGENT: "cli"}, ENV).user_agent, "cli")
+        env = {**ENV, c.USER_AGENT: "env"}
+        self.assertEqual(load_settings({}, env).user_agent, "env")
+        self.assertEqual(load_settings({c.USER_AGENT: "cli"}, env).user_agent, "cli")
+        with self.assertRaises(ConfigError):
+            load_settings({}, {**ENV, c.USER_AGENT: "x" * 201})
+
     def test_config_file_from_environment(self):
         path = self.write("MWC_PAGE=file page\n")
         self.assertEqual(load_settings({}, {**ENV, c.CONFIG_FILE: path}).page, "env-page")

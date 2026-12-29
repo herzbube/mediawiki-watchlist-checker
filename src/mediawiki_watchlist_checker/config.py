@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
 from .errors import ConfigError
+from .useragent import build_user_agent
 
 WIKI_URL = "MWC_WIKI_URL"
 PAGE = "MWC_PAGE"
@@ -45,11 +46,12 @@ BOT_USER = "MWC_BOT_USER"
 BOT_PASSWORD = "MWC_BOT_PASSWORD"
 QUIET = "MWC_QUIET"
 ALLOW_PLAIN_HTTP = "MWC_ALLOW_PLAIN_HTTP"
+USER_AGENT = "MWC_USER_AGENT"
 CONFIG_FILE = "MWC_CONFIG"
 
 KEYS = (
     WIKI_URL, PAGE, TIMEFRAME, WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD,
-    QUIET, ALLOW_PLAIN_HTTP,
+    QUIET, ALLOW_PLAIN_HTTP, USER_AGENT,
 )
 # Never accepted from the command line.
 SECRET_KEYS = (WATCHLIST_TOKEN, USER, BOT_USER, BOT_PASSWORD)
@@ -81,8 +83,11 @@ class Settings:
     quiet: bool = False
     # Credentials are refused over plain http unless this is set.
     allow_plain_http: bool = False
+    # Contact details etc., appended to the User-Agent the program sends.
+    user_agent: str | None = None
 
     def __post_init__(self) -> None:
+        build_user_agent(self.user_agent)  # validates the text
         user = (self.user or "").strip()
         if user[:5].lower() == "user:":
             user = user[5:].strip()
@@ -202,6 +207,7 @@ def load_settings(
         bot_password=values[BOT_PASSWORD],
         quiet=_parse_bool(values[QUIET], QUIET),
         allow_plain_http=_parse_bool(values[ALLOW_PLAIN_HTTP], ALLOW_PLAIN_HTTP),
+        user_agent=values[USER_AGENT],
     )
 
 

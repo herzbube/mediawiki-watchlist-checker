@@ -73,6 +73,7 @@ class FakeWiki:
         self.session_open = False
         self.fail_logout = False
         self.requests = []  # (method, path, parameters)
+        self.user_agents = []  # one per request
 
         wiki = self
 
@@ -112,6 +113,7 @@ class FakeWiki:
                 url = urlsplit(self.path)
                 params = dict(parse_qsl(url.query, keep_blank_values=True))
                 wiki.requests.append(("GET", url.path, params))
+                wiki.user_agents.append(self.headers.get("User-Agent"))
                 if wiki.moved_from and url.path == wiki.moved_from:
                     return self.send(301, "", location=f"{wiki.api_path}?{url.query}")
                 if url.path == wiki.api_path:
@@ -139,6 +141,7 @@ class FakeWiki:
                 )
                 path = urlsplit(self.path).path
                 wiki.requests.append(("POST", path, params))
+                wiki.user_agents.append(self.headers.get("User-Agent"))
                 if wiki.redirect_post_to:
                     return self.send(307, "", location=wiki.redirect_post_to)
                 if wiki.forced_response:

@@ -17,6 +17,7 @@
 import unittest
 from unittest import mock
 
+from mediawiki_watchlist_checker import __version__
 from mediawiki_watchlist_checker import api as api_module
 from mediawiki_watchlist_checker import (
     ApiError, ConfigError, Settings, check_watchlist,
@@ -316,6 +317,32 @@ class LimitsTest(WikiTestCase):
                 check_watchlist(settings)
         self.assertEqual(len(self.wiki.watchlist_requests()), 5)
         self.assert_logged_in_then_out()
+
+
+class UserAgentTest(WikiTestCase):
+    def run_check(self, **kwargs):
+        self.wiki.api_path = "/custom/api.php"
+        self.wiki.edit_uri = "/custom/api.php?action=rsd"  # makes the page load too
+        check_watchlist(make_settings(
+            self.wiki.wiki_url("/wiki/Main_Page"), "Main_Page", 60, TOKEN, OWNER, **kwargs
+        ))
+        return set(self.wiki.user_agents)
+
+    def test_default(self):
+        self.assertEqual(self.run_check(), {f"mediawiki-watchlist-checker/{__version__}"})
+
+    def test_contact_details_are_appended_to_every_request(self):
+        agents = self.run_check(user_agent="https://example.org, me@example.org")
+        self.assertEqual(agents, {
+            f"mediawiki-watchlist-checker/{__version__} (https://example.org, me@example.org)"
+        })
+        # GET probe, page load and POSTs were all among the requests.
+        self.assertEqual({r[0] for r in self.wiki.requests}, {"GET", "POST"})
+
+    def test_invalid_text_is_refused(self):
+        for text in ("a\nb", "a\x1bb", "x" * 201):
+            with self.subTest(text=text), self.assertRaises(ConfigError):
+                Settings("http://x/", "P", 1, TOKEN, OWNER, user_agent=text)
 
 
 class PlainHttpTest(WikiTestCase):

@@ -26,6 +26,7 @@ from .config import ALLOW_PLAIN_HTTP, Settings
 from .errors import ApiError, ConfigError
 from .text import clean
 from .urls import parse_wiki_url
+from .useragent import build_user_agent
 
 _TIMESTAMP = "%Y-%m-%dT%H:%M:%SZ"
 # MediaWiki's default for $wgRCMaxAge.
@@ -91,7 +92,9 @@ def _check(
 ) -> CheckResult:
     wiki = parse_wiki_url(settings.wiki_url)
 
-    api = MediaWikiApi.discover(wiki, timeout, log, deadline)
+    api = MediaWikiApi.discover(
+        wiki, timeout, log, deadline, build_user_agent(settings.user_agent)
+    )
     if api.endpoint.lower().startswith("http://"):
         # Everything so far was anonymous. Credentials are only sent from here.
         if not settings.allow_plain_http:

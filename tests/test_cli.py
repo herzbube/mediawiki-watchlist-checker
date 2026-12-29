@@ -135,6 +135,13 @@ class CliTest(WikiTestCase):
         quiet = self.run_cli(*args, token=None)
         self.assertEqual((quiet.returncode, quiet.stdout, quiet.stderr), (0, "", ""))
 
+    def test_user_agent_option(self):
+        done = self.run_cli(*self.args(), "--user-agent", "me@example.org", "-q")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("(me@example.org)", self.wiki.user_agents[-1])
+        done = self.run_cli(*self.args(), "--user-agent", "bad\x1btext", "-q")
+        self.assertEqual(done.returncode, 2)
+
     def test_both_authentication_modes_are_an_error(self):
         done = self.run_cli(
             *self.args(), MWC_BOT_USER=BOT_USER, MWC_BOT_PASSWORD=BOT_PASSWORD

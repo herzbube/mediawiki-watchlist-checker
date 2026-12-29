@@ -74,12 +74,22 @@ The values are masked in diagnostics output.
 | (not available) | `MWC_BOT_PASSWORD` | Bot password (authentication method 2) |
 | `-q`, `--quiet` / `--no-quiet` | `MWC_QUIET` | Print no diagnostics (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`) |
 | `--allow-plain-http` | `MWC_ALLOW_PLAIN_HTTP` | Send credentials even over unencrypted `http://` (same value syntax as `MWC_QUIET`; default: refuse) |
+| `--user-agent TEXT` | `MWC_USER_AGENT` | Contact details to append to the `User-Agent` header, e.g. `https://example.org, me@example.org` (at most 200 characters, no control characters) |
 | `-c`, `--config FILE` | `MWC_CONFIG` (environment only) | Config file to read |
 
 The wiki URL, the page and the time frame are required, plus the credentials
 of one of the two methods. Precedence, highest first:
 **command line, environment, config file**. So an environment variable
 overrides the config file. An empty value counts as not set.
+
+**User-Agent:** `mediawiki-watchlist-checker` identifies itself to the wiki as
+`mediawiki-watchlist-checker/<version>`. Some wikis ask API clients to say who is
+behind them. For instance, the Wikimedia wikis (such as Wikipedia) require contact
+information, and may block clients that don't provide it. Set `MWC_USER_AGENT` to
+a URL or an e-mail address, and `mediawiki-watchlist-checker` appends it in parentheses:
+`mediawiki-watchlist-checker/1.0.0 (https://example.org, me@example.org)`.
+The text is sent to the wiki with every request, so only put in what you are willing
+to share with the wiki's operators.
 
 Handy time frames: 1 hour = `3600`, 1 day = `86400`, 7 days = `604800`,
 30 days = `2592000`.
